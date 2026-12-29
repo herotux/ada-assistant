@@ -335,6 +335,34 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
     committed: list[str] = []
     partial: list[str] = []
     last_width = 0
+    wake_deadline = 0.0
+    wake_timeout = max(3.0, float(os.environ.get("ADA_WAKE_TIMEOUT", "12")))
+
+    def dispatch_recognized(text: str) -> None:
+        nonlocal wake_deadline
+        command = normalize(text)
+        if not command:
+            return
+
+        # "آدا" is the only wake word. It may be spoken alone, followed
+        # by a command in the next utterance, or before a command directly.
+        match = re.match(r"^(?:آدا|ادا)(?:\\s+|$)", command)
+        if match:
+            command = command[match.end():].strip()
+            if not command:
+                wake_deadline = time.monotonic() + wake_timeout
+                print(f"\nآدا: جانم؟ تا {int(wake_timeout)} ثانیه گوش می‌دهم.")
+                return
+            wake_deadline = 0.0
+            if not execute(command):
+                stop_event.set()
+            return
+
+        if time.monotonic() <= wake_deadline:
+            wake_deadline = 0.0
+            if not execute(command):
+                stop_event.set()
+        # Otherwise discard the utterance silently: ADA is asleep.
 
     for raw_line in process.stdout:
         if stop_event.is_set():
@@ -349,10 +377,11 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
         if isinstance(payload, dict) and payload.get("type") == "turn_end":
             words = committed + partial
             text = " ".join(word for word in words if word).strip()
-            sys.stdout.write("\r" + (" " * last_width) + "\r")
-            sys.stdout.flush()
-            if text and not execute(text):
-                stop_event.set()
+            if last_width:
+                sys.stdout.write("\\r" + (" " * last_width) + "\\r")
+                sys.stdout.flush()
+            if text:
+                dispatch_recognized(text)
             committed, partial, last_width = [], [], 0
             continue
 
@@ -371,18 +400,19 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
                 partial = (_word_texts(event.get("open")) +
                            _word_texts(event.get("tail")))
 
-        preview = " ".join(committed + partial).strip()
-        if preview:
-            shown = "آدا می‌شنود: " + preview
-            sys.stdout.write("\r" + shown + (" " * max(0, last_width - len(shown))))
-            sys.stdout.flush()
-            last_width = len(shown)
+        # Do not print or expose recognized conversation while asleep.
+        if wake_deadline > time.monotonic():
+            preview = " ".join(committed + partial).strip()
+            if preview:
+                shown = "آدا می‌شنود: " + preview
+                sys.stdout.write("\\r" + shown + (" " * max(0, last_width - len(shown))))
+                sys.stdout.flush()
+                last_width = len(shown)
 
     if not stop_event.is_set() and (committed or partial):
         text = " ".join(committed + partial).strip()
         if text:
-            sys.stdout.write("\n")
-            execute(text)
+            dispatch_recognized(text)
 
 def live_main() -> int:
     missing = [str(p) for p in (MODEL, VAD, LID, LIVE_RECOGNIZER) if not p.exists()]
@@ -421,7 +451,7 @@ def live_main() -> int:
     )
     output_thread.start()
 
-    print("آدا آماده است؛ پیوسته گوش می‌دهد. برای توقف Ctrl+C یا بگو «خروج».")
+    print("آدا آماده است؛ در حالت انتظار است. اول بگو «آدا» تا بیدار شود؛ برای توقف Ctrl+C.")
 
     try:
         assert recorder.stdout is not None and recognizer.stdin is not None
