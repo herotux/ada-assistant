@@ -1,64 +1,68 @@
 # ADA voice input (Raspberry Pi OS)
 
-This optional module provides offline Persian and English speech recognition
-using TinyLID for language detection and TinyASR for transcription.
+این ماژول تشخیص گفتار فارسی و انگلیسی را کاملاً آفلاین انجام می‌دهد؛ ضبط و تشخیص صدا روی خود Raspberry Pi است.
 
-## Install
+## نصب و ساخت
 
-From the repository root run:
+از ریشه مخزن اجرا کن:
 
-    chmod +x install-voice.sh
-    ./install-voice.sh
+```bash
+./install-voice.sh
+```
 
-The installer:
-- Installs the native build and ALSA dependencies.
-- Fetches TinyASR source only when the local source directory is absent.
-- Downloads the bilingual ASR model, Silero VAD, and TinyLID models when absent.
-- Keeps compressed model archives and extracts the runtime files beside them.
-- Builds the native recognizer locally on the Raspberry Pi.
+نصب‌کننده TinyASR را برای معماری خود دستگاه می‌سازد و مدل دوزبانه، Silero VAD و TinyLID را دریافت می‌کند. دریافت اولیه سورس و مدل‌ها به اینترنت نیاز دارد؛ اجرای دستیار پس از نصب آفلاین است.
 
-The first build can take several minutes. Internet access is needed for the initial
-source/model download; recognition itself runs locally.
+## اجرای شنیدن زنده
 
-## Run
+```bash
+python3 voice.py
+```
 
-    python3 voice.py
+حالت پیش‌فرض، شنیدن پیوسته است:
+- ورودی PipeWire به‌صورت جریان زنده و ۱۶ کیلوهرتز دریافت می‌شود.
+- صدای ورودی در فریم‌های ۴۰ میلی‌ثانیه‌ای به TinyASR داده می‌شود.
+- برای شروع جمله، ۲۰۰ میلی‌ثانیه صدای قبل از تشخیص شروع هم نگه داشته می‌شود تا ابتدای کلمات حذف نشود.
+- TinyLID پس از جمع‌آوری نمونهٔ اولیه، زبان فارسی یا انگلیسی را انتخاب می‌کند.
+- TinyASR متن ناقص را حین صحبت به‌روزرسانی می‌کند و پس از تشخیص پایان جمله فرمان را اجرا می‌کند.
 
-Press Enter to record a five-second command. This is push-to-talk for the first
-hardware test; wake-word and always-listening mode are later steps.
+برای توقف، Ctrl+C بزن یا بگو «خروج».
 
-## Microphone selection
+## حالت فشاری قدیمی
 
-List ALSA capture devices:
+برای استفاده از ضبط زمان‌دار قبلی:
 
-    arecord -l
-    arecord -L
+```bash
+ADA_PUSH_TO_TALK=1 python3 voice.py
+```
 
-Test the default microphone:
+## میکروفون
 
-    arecord -D default -f S16_LE -r 16000 -c 1 -d 5 /tmp/ada-test.wav
-    aplay /tmp/ada-test.wav
+حالت زنده از میکروفون پیش‌فرض PipeWire استفاده می‌کند. برای دیدن منبع پیش‌فرض:
 
-If the Bluetooth speaker exposes an HFP microphone and ALSA routes it, choose the
-actual capture device shown by arecord:
+```bash
+pactl get-default-source
+pactl list short sources
+```
 
-    ADA_RECORD_DEVICE=DEVICE_NAME python3 voice.py
+برای آزمایش ضبط مستقل:
 
-## Supported command
+```bash
+timeout -s INT 5s pw-record --rate 48000 --channels 1 --format s16 /tmp/ada-test.wav
+pw-play /tmp/ada-test.wav
+```
 
-- ترمینال رو باز کن
+## زبان و اطمینان تشخیص
 
-Say خروج to stop ADA. Unknown speech is not executed as a shell command.
+TinyLID بین فارسی (`fa`) و انگلیسی (`en`) انتخاب می‌کند. حداقل اطمینان پیش‌فرض ۰٫۵۰ است؛ در صورت نیاز قابل تنظیم است:
 
-TinyLID chooses between Persian (fa) and English (en) before TinyASR runs.
-If its confidence is below the configurable threshold, the recognizer returns no
-transcription and ADA does not execute a command.
+```bash
+ADA_LID_MIN_CONFIDENCE=0.55 python3 voice.py
+```
 
-The default threshold is 0.50. It can be adjusted for testing:
+فرمان‌های ناشناخته به‌عنوان دستور شِل اجرا نمی‌شوند. فعلاً فرمان نمونهٔ فعال «ترمینال رو باز کن» است.
 
-    ADA_LID_MIN_CONFIDENCE=0.60 python3 voice.py
+## نکتهٔ عملکرد
 
-Audio and recognition stay local; audio is not uploaded. The first version records
-five seconds per press and has no wake word or continuous listening.
+تشخیص زنده به معنی نمایش متن حین صحبت است؛ نه اینکه دستیار قبل از شنیدن جمله بتواند منظور کامل را اجرا کند. TinyASR پس از مکث و تشخیص پایان گفتار، فرمان را نهایی می‌کند. تأخیر واقعی روی Raspberry Pi باید با اجرای نسخهٔ ساخته‌شده اندازه‌گیری شود و به مدل، پردازنده و میکروفون بستگی دارد.
 
-Review the TinyASR and model licenses before redistributing source or model files.
+مجوز TinyASR و مدل‌ها را پیش از بازتوزیع جداگانه بررسی کن.
