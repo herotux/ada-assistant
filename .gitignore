@@ -1,0 +1,4 @@
+/third_party/tinyasr/
+/build/
+__pycache__/
+*.py[cod]
