@@ -210,15 +210,15 @@ int main(int argc, char **argv) {
             if (threshold_env && *threshold_env) {
                 char *end = NULL;
                 float parsed = strtof(threshold_env, &end);
-                if (end != threshold_env && *end == '\\0' &&
+                if (end != threshold_env && *end == '\0' &&
                     isfinite(parsed) && parsed >= 0.0f && parsed <= 1.0f) {
                     min_confidence = parsed;
                 }
             }
-            fprintf(stderr, "TinyLID: %s (%.3f, minimum %.2f)\\n",
+            fprintf(stderr, "TinyLID: %s (%.3f, minimum %.2f)\n",
                     language, confidence, min_confidence);
             if (confidence < min_confidence) {
-                fprintf(stderr, "TinyLID: confidence too low; waiting for speech again.\\n");
+                fprintf(stderr, "TinyLID: confidence too low; waiting for speech again.\n");
                 pending_count = 0;
                 voiced_blocks = 0;
                 capturing = 0;
