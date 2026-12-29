@@ -11,6 +11,13 @@ except ImportError:
     _tts_speak = None
 
 ROOT = Path(__file__).resolve().parent
+
+# Use the isolated TTS environment created by install-voice.sh when launched
+# with the system interpreter; this keeps Debian's externally-managed Python intact.
+_VENV_PYTHON = ROOT / ".venv" / "bin" / "python"
+if (_VENV_PYTHON.is_file() and sys.prefix == sys.base_prefix
+        and os.environ.get("ADA_USE_SYSTEM_PYTHON") != "1"):
+    os.execv(str(_VENV_PYTHON), [str(_VENV_PYTHON), str(Path(__file__).resolve()), *sys.argv[1:]])
 MODEL_DIR = ROOT / "third_party/tinyasr/models"
 MODEL = MODEL_DIR / "en-fa.tzf"
 VAD = MODEL_DIR / "silero_vad.onnx"
