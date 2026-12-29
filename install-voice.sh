@@ -87,4 +87,5 @@ chmod +x install-voice.sh
 
 echo
 echo "ADA voice build completed."
-echo "Run: python3 voice.py"
+echo "Run: python3 voice.py (continuous offline listening)"
+echo "Fallback: ADA_PUSH_TO_TALK=1 python3 voice.py"
