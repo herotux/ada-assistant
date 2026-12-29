@@ -347,6 +347,7 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
     committed: list[str] = []
     partial: list[str] = []
     last_width = 0
+    last_preview = ""
     wake_deadline = 0.0
     wake_timeout = max(3.0, float(os.environ.get("ADA_WAKE_TIMEOUT", "12")))
 
@@ -397,7 +398,7 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
                 sys.stdout.flush()
             if text:
                 dispatch_recognized(text)
-            committed, partial, last_width = [], [], 0
+            committed, partial, last_width, last_preview = [], [], 0, ""
             continue
 
         events = payload if isinstance(payload, list) else [payload]
@@ -418,11 +419,12 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
         # Do not print or expose recognized conversation while asleep.
         if wake_deadline > time.monotonic():
             preview = " ".join(committed + partial).strip()
-            if preview:
+            if preview and preview != last_preview:
                 shown = "آدا می‌شنود: " + preview
                 sys.stdout.write("\\r" + shown + (" " * max(0, last_width - len(shown))))
                 sys.stdout.flush()
                 last_width = len(shown)
+                last_preview = preview
 
     if not stop_event.is_set() and (committed or partial):
         text = " ".join(committed + partial).strip()
