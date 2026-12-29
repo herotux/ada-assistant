@@ -8,11 +8,11 @@ SOURCE_DIR="third_party/tinyasr"
 MODEL_DIR="$SOURCE_DIR/models"
 TTS_MODEL_DIR="third_party/tiny-ava"
 
-echo "[1/5] Installing system dependencies..."
+echo "[1/6] Installing system dependencies..."
 sudo apt-get update
 sudo apt-get install -y build-essential curl git gzip alsa-utils pipewire-bin python3-venv
 
-echo "[2/5] Checking Rust toolchain..."
+echo "[2/6] Checking Rust toolchain..."
 if ! command -v cargo >/dev/null 2>&1; then
     echo "Cargo is required. Install Rust 1.85 or newer, then rerun this script."
     exit 1
@@ -24,7 +24,7 @@ if [ "$(printf '%s\n' "1.85.0" "$CARGO_VERSION" | sort -V | head -n1)" != "1.85.
     exit 1
 fi
 
-echo "[3/5] Checking TinyASR source..."
+echo "[3/6] Checking TinyASR source..."
 if [ ! -d "$SOURCE_DIR" ]; then
     mkdir -p third_party
     git clone --depth 1 --filter=blob:none --sparse \
@@ -37,7 +37,7 @@ elif [ ! -f "$SOURCE_DIR/Cargo.toml" ] ||
     exit 1
 fi
 
-echo "[4/5] Downloading and extracting bilingual models..."
+echo "[4/6] Downloading and extracting bilingual models..."
 mkdir -p "$MODEL_DIR" build
 
 download_model() {
