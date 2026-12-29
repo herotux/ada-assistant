@@ -56,8 +56,8 @@ static int read_chunk(float *pcm) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 4) {
-        fprintf(stderr, "Usage: ada-recognize-live MODEL.tzf VAD.onnx LID.bin < audio.f32\n");
+    if (argc != 3) {
+        fprintf(stderr, "Usage: ada-recognize-live MODEL.tzf VAD.onnx < audio.f32\n");
         return 2;
     }
 
