@@ -96,9 +96,6 @@ int main(int argc, char **argv) {
 
     TinylidModel *lid = tinylid_load(lid_data, lid_size);
     free(lid_data);
-    if (!lid || tinylid_set_vad(lid, NULL, 0) == 0) {
-        /* VAD is installed below from the same file passed to TinyASR. */
-    }
     if (!lid) {
         fprintf(stderr, "TinyLID model loading failed.\n");
         tinyasr_free(models);
