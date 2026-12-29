@@ -39,3 +39,10 @@ ADA only launches a terminal window. It does not type commands into it, run comm
 ## License
 
 MIT (see `LICENSE`).
+
+
+## Offline voice input (Raspberry Pi)
+
+The `feature/raspberry-pi-voice` branch includes continuous offline Persian/English recognition using PipeWire, TinyLID, Silero VAD, and TinyASR streaming sessions.
+
+See [voice/README.md](voice/README.md) for installation and operation. Run `python3 voice.py` for continuous listening; use `ADA_PUSH_TO_TALK=1 python3 voice.py` only for the older timed-recording mode.
