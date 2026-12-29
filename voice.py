@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ADA push-to-talk voice commands for Raspberry Pi OS."""
 from __future__ import annotations
-import array, json, os, shutil, struct, subprocess, tempfile, wave
+import array, json, os, re, shutil, struct, subprocess, tempfile, wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -14,8 +14,9 @@ OPEN_TERMINAL = {"ترمینال رو باز کن", "ترمینال را باز 
 EXIT = {"خروج", "تمام", "پایان", "exit", "quit"}
 
 def normalize(value: str) -> str:
-    return " ".join(value.strip().replace("ي", "ی").replace("ك", "ک")
-                    .replace("\u200c", " ").split()).lower()
+    value = value.strip().replace("ي", "ی").replace("ك", "ک").replace("\\u200c", " ")
+    value = re.sub(r"[،؛,.!?؟:]+", " ", value)
+    return " ".join(value.split()).lower()
 
 def record_audio(destination: Path) -> bool:
     arecord = shutil.which("arecord")
@@ -55,7 +56,7 @@ def transcribe(wav_path: Path) -> str:
             except json.JSONDecodeError: continue
             if isinstance(payload, list):
                 words.extend(item.get("text", "") for item in payload if isinstance(item, dict))
-        return "".join(words).strip()
+        return " ".join(word.strip() for word in words if word.strip()).strip()
 
 def execute(text: str) -> bool:
     command = normalize(text)
@@ -63,7 +64,7 @@ def execute(text: str) -> bool:
     if command in EXIT:
         print("آدا: خداحافظ.")
         return False
-    if command in OPEN_TERMINAL:
+    if command in OPEN_TERMINAL or ("ترمینال" in command and "باز کن" in command):
         names = ("x-terminal-emulator", "lxterminal", "xfce4-terminal",
                  "gnome-terminal", "konsole", "xterm")
         preferred = os.environ.get("ADA_TERMINAL")
