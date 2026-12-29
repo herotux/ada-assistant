@@ -359,7 +359,7 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
             command = command[match.end():].strip()
             if not command:
                 wake_deadline = time.monotonic() + wake_timeout
-                print(f"\nآدا: جانم؟ تا {int(wake_timeout)} ثانیه گوش می‌دهم.")
+                _respond(f"آدا: جانم؟ تا {int(wake_timeout)} ثانیه گوش می‌دهم.")
                 return
             wake_deadline = 0.0
             if not execute(command):
