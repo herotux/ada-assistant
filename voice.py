@@ -5,6 +5,11 @@ import array, json, math, os, re, shutil, signal, struct, subprocess, tempfile, 
 import datetime, platform, random, socket, urllib.parse, urllib.request
 from pathlib import Path
 
+try:
+    from voice.tts_tiny_ava import speak as _tts_speak
+except ImportError:
+    _tts_speak = None
+
 ROOT = Path(__file__).resolve().parent
 MODEL_DIR = ROOT / "third_party/tinyasr/models"
 MODEL = MODEL_DIR / "en-fa.tzf"
@@ -22,6 +27,11 @@ OPEN_TERMINAL = {
     "خط فرمان باز کن", "خط فرمان رو بازکن", "خط فرمان را بازکن",
 }
 EXIT = {"خروج", "تمام", "پایان", "exit", "quit"}
+
+def _respond(message: str) -> None:
+    print(message)
+    if _tts_speak is not None:
+        _tts_speak(message)
 
 def normalize(value: str) -> str:
     value = value.strip().replace("ي", "ی").replace("ك", "ک").replace("\u200c", " ")
@@ -229,7 +239,7 @@ def execute(text: str) -> bool:
     command = normalize(text)
     print(f"آدا شنید: {text or 'صدای قابل تشخیص نبود'}")
     if command in EXIT:
-        print("آدا: خداحافظ.")
+        _respond("آدا: خداحافظ.")
         return False
 
     if command in OPEN_TERMINAL or (
@@ -242,18 +252,18 @@ def execute(text: str) -> bool:
         executable = shutil.which(preferred) if preferred else next(
             (shutil.which(name) for name in names if shutil.which(name)), None)
         if not executable:
-            print("آدا: ترمینال گرافیکی پیدا نشد.")
+            _respond("آدا: ترمینال گرافیکی پیدا نشد.")
         else:
             subprocess.Popen([executable], close_fds=True)
-            print("آدا: ترمینال باز شد.")
+            _respond("آدا: ترمینال باز شد.")
         return True
 
     if any(key in command for key in ("وضعیت سیستم", "حال سیستم", "وضعیت رزبری", "مشخصات سیستم", "دمای cpu", "دمای پردازنده")):
-        print(_system_status())
+        _respond(_system_status())
         return True
 
     if any(key in command for key in ("اینترنت", "اتصال شبکه", "پینگ")):
-        print(_internet_status())
+        _respond(_internet_status())
         return True
 
     if any(key in command for key in ("آب و هوا", "آب وهوا", "هوا چطوره", "وضعیت هوا", "هواشناسی", "دمای هوا")):
@@ -262,20 +272,20 @@ def execute(text: str) -> bool:
             if marker in command:
                 city = command.split(marker, 1)[1].strip()
                 break
-        print(_weather(city))
+        _respond(_weather(city))
         return True
 
     if any(key in command for key in ("ساعت چنده", "ساعت الان", "زمان الان", "تاریخ امروز", "امروز چندمه")):
         now = datetime.datetime.now().astimezone()
-        print("آدا: " + now.strftime("الان %H:%M است؛ تاریخ میلادی %Y/%m/%d، روز %A است."))
+        _respond("آدا: " + now.strftime("الان %H:%M است؛ تاریخ میلادی %Y/%m/%d، روز %A است."))
         return True
 
     if any(key in command for key in ("اسم دستگاه", "نام دستگاه", "مدل رزبری", "سیستم عامل", "نسخه سیستم")):
-        print(f"آدا: دستگاه {platform.node()}، سیستم‌عامل {platform.system()} {platform.release()}، معماری {platform.machine()}، پایتون {platform.python_version()}.")
+        _respond(f"آدا: دستگاه {platform.node()}، سیستم‌عامل {platform.system()} {platform.release()}، معماری {platform.machine()}، پایتون {platform.python_version()}.")
         return True
 
     if any(key in command for key in ("عدد تصادفی", "یه عدد", "یک عدد")):
-        print(f"آدا: عدد شانسی تو {random.randint(1, 100)} است!")
+        _respond(f"آدا: عدد شانسی تو {random.randint(1, 100)} است!")
         return True
 
     if any(key in command for key in ("شوخی کن", "یه جوک", "جوک بگو")):
@@ -284,24 +294,15 @@ def execute(text: str) -> bool:
             "رزبری پای چرا هیچ‌وقت عصبانی نمی‌شه؟ چون همیشه خنک نگهش می‌دارن!",
             "به وای‌فای گفتم حالت چطوره؟ گفت وصلم، ولی رابطه‌مون ضعیفه!"
         )
-        print("آدا: " + random.choice(jokes))
+        _respond("آدا: " + random.choice(jokes))
         return True
 
     if any(key in command for key in ("راهنما", "چه فرمان", "چه کارهایی", "بلدی")):
-        print("آدا: این فرمان‌ها را امتحان کن:")
-        print("۱. وضعیت سیستم یا دمای پردازنده")
-        print("۲. اینترنت وصله؟")
-        print("۳. آب و هوا یا آب و هوای هامبورگ")
-        print("۴. ساعت چنده؟ یا تاریخ امروز")
-        print("۵. مشخصات سیستم یا نام دستگاه")
-        print("۶. یک عدد تصادفی")
-        print("۷. یه جوک بگو")
-        print("۸. ترمینال رو باز کن")
-        print("۹. خروج")
+        _respond("آدا: این فرمان‌ها را امتحان کن. یک: وضعیت سیستم یا دمای پردازنده. دو: اینترنت وصله؟ سه: آب‌وهوا. چهار: ساعت و تاریخ. پنج: مشخصات سیستم. شش: عدد تصادفی. هفت: جوک بگو. هشت: ترمینال رو باز کن. نه: خروج.")
         return True
 
     if command:
-        print("آدا: این فرمان را هنوز بلد نیستم. بگو «راهنمای فرمان‌ها» تا فهرست را بگویم.")
+        _respond("آدا: این فرمان را هنوز بلد نیستم. بگو «راهنمای فرمان‌ها» تا فهرست را بگویم.")
     return True
 
 
