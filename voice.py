@@ -177,9 +177,11 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
     partial: list[str] = []
     last_width = 0
 
-    for line in process.stdout:
+    for raw_line in process.stdout:
         if stop_event.is_set():
             break
+        line = (raw_line.decode("utf-8", errors="replace")
+                if isinstance(raw_line, bytes) else raw_line)
         try:
             payload = json.loads(line)
         except json.JSONDecodeError:
@@ -248,7 +250,7 @@ def live_main() -> int:
         )
         recognizer = subprocess.Popen(
             recognize_cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=None, bufsize=0, text=True, encoding="utf-8", errors="replace"
+            stderr=None, bufsize=0
         )
     except OSError as exc:
         print(f"آدا: راه‌اندازی شنیدن زنده ناموفق بود: {exc}")
