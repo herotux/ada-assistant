@@ -2,6 +2,7 @@
 """ADA always-listening, offline voice commands for Raspberry Pi OS."""
 from __future__ import annotations
 import array, json, math, os, re, shutil, signal, struct, subprocess, tempfile, time, wave, threading, sys
+import datetime, platform, random, socket, urllib.parse, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -124,29 +125,166 @@ def transcribe(wav_path: Path) -> str:
                 words.extend(item.get("text", "") for item in payload if isinstance(item, dict))
         return " ".join(word.strip() for word in words if word.strip()).strip()
 
+def _system_status() -> str:
+    lines = []
+    try:
+        load = os.getloadavg()
+        lines.append(f"بار پردازنده: {load[0]:.2f}")
+    except (OSError, AttributeError):
+        pass
+    temp_path = Path("/sys/class/thermal/thermal_zone0/temp")
+    try:
+        cpu_temp = int(temp_path.read_text().strip()) / 1000
+        lines.append(f"دمای پردازنده: {cpu_temp:.1f} درجه")
+    except (OSError, ValueError):
+        lines.append("دمای پردازنده در دسترس نیست")
+    try:
+        mem = {}
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            key, value = line.split(":", 1)
+            mem[key] = int(value.strip().split()[0]) * 1024
+        total, available = mem["MemTotal"], mem.get("MemAvailable", mem["MemFree"])
+        used = total - available
+        lines.append(f"رم: {used / 1024**3:.1f} از {total / 1024**3:.1f} گیگابایت، {used / total * 100:.0f} درصد مصرف")
+    except (OSError, ValueError, KeyError, ZeroDivisionError):
+        pass
+    try:
+        disk = shutil.disk_usage("/")
+        lines.append(f"فضای دیسک: {disk.free / 1024**3:.1f} گیگابایت آزاد از {disk.total / 1024**3:.1f}")
+    except OSError:
+        pass
+    try:
+        seconds = float(Path("/proc/uptime").read_text().split()[0])
+        hours = int(seconds // 3600)
+        minutes = int(seconds % 3600 // 60)
+        lines.append(f"مدت روشن بودن: {hours} ساعت و {minutes} دقیقه")
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        host = socket.gethostname()
+        ip = socket.gethostbyname(host)
+        lines.append(f"نام دستگاه: {host}، آی‌پی محلی: {ip}")
+    except OSError:
+        pass
+    return "وضعیت رزبری پای:\n" + "\n".join(lines)
+
+def _internet_status() -> str:
+    for host, port in (("1.1.1.1", 443), ("8.8.8.8", 53)):
+        try:
+            with socket.create_connection((host, port), timeout=1.5):
+                return "اینترنت وصله؛ ارتباط شبکه برقرار است."
+        except OSError:
+            continue
+    return "به اینترنت دسترسی ندارم؛ اتصال شبکه را بررسی کن."
+
+def _weather(city: str = "") -> str:
+    city = city.strip() or os.environ.get("ADA_WEATHER_CITY", "Sanandaj")
+    try:
+        query = urllib.parse.urlencode({"name": city, "count": 1, "language": "fa", "format": "json"})
+        request = urllib.request.Request(
+            "https://geocoding-api.open-meteo.com/v1/search?" + query,
+            headers={"User-Agent": "ADA-RaspberryPi/1.0"}
+        )
+        with urllib.request.urlopen(request, timeout=6) as response:
+            places = json.loads(response.read().decode("utf-8")).get("results") or []
+        if not places:
+            return f"شهر «{city}» را پیدا نکردم."
+        place = places[0]
+        params = urllib.parse.urlencode({
+            "latitude": place["latitude"], "longitude": place["longitude"],
+            "current": "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m",
+            "timezone": "auto"
+        })
+        request = urllib.request.Request(
+            "https://api.open-meteo.com/v1/forecast?" + params,
+            headers={"User-Agent": "ADA-RaspberryPi/1.0"}
+        )
+        with urllib.request.urlopen(request, timeout=6) as response:
+            current = json.loads(response.read().decode("utf-8")).get("current", {})
+        descriptions = {
+            0: "آسمان صاف", 1: "عمدتاً صاف", 2: "نیمه‌ابری", 3: "ابری",
+            45: "مه‌آلود", 48: "مه یخ‌زده", 51: "نم‌نم باران", 53: "باران ریز",
+            55: "باران ریز شدید", 61: "باران کم", 63: "باران", 65: "باران شدید",
+            71: "برف کم", 73: "برف", 75: "برف شدید", 80: "رگبار پراکنده",
+            81: "رگبار", 82: "رگبار شدید", 95: "رعدوبرق", 96: "رعدوبرق و تگرگ",
+            99: "رعدوبرق و تگرگ شدید"
+        }
+        code = int(current.get("weather_code", -1))
+        label = descriptions.get(code, "وضعیت نامشخص")
+        return (f"آب‌وهوای {place.get('name', city)}: {label}. "
+                f"دما {current.get('temperature_2m', 'نامشخص')} درجه، "
+                f"دمای حسی {current.get('apparent_temperature', 'نامشخص')}، "
+                f"رطوبت {current.get('relative_humidity_2m', 'نامشخص')} درصد، "
+                f"سرعت باد {current.get('wind_speed_10m', 'نامشخص')} کیلومتر بر ساعت.")
+    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+        return f"دریافت آب‌وهوا ناموفق بود؛ اینترنت یا سرویس هواشناسی در دسترس نیست. ({exc})"
+
 def execute(text: str) -> bool:
     command = normalize(text)
     print(f"آدا شنید: {text or 'صدای قابل تشخیص نبود'}")
     if command in EXIT:
         print("آدا: خداحافظ.")
         return False
-    terminal_requested = any(term in command for term in
-                             ("ترمینال", "خط فرمان", "terminal"))
-    open_requested = any(verb in command for verb in
-                         ("باز کن", "بازکن", "بازکرد", "بگشا", "open"))
-    if (command in OPEN_TERMINAL or (terminal_requested and open_requested)):
+
+    if command in OPEN_TERMINAL or (
+        any(term in command for term in ("ترمینال", "خط فرمان", "terminal")) and
+        any(verb in command for verb in ("باز کن", "بازکن", "بازکرد", "بگشا", "open"))
+    ):
         names = ("x-terminal-emulator", "lxterminal", "xfce4-terminal",
                  "gnome-terminal", "konsole", "xterm")
         preferred = os.environ.get("ADA_TERMINAL")
         executable = shutil.which(preferred) if preferred else next(
             (shutil.which(name) for name in names if shutil.which(name)), None)
-        if not executable: print("آدا: ترمینال گرافیکی پیدا نشد.")
+        if not executable:
+            print("آدا: ترمینال گرافیکی پیدا نشد.")
         else:
             subprocess.Popen([executable], close_fds=True)
             print("آدا: ترمینال باز شد.")
-    elif command:
-        print("آدا: این فرمان هنوز تعریف نشده است.")
+        return True
+
+    if any(key in command for key in ("وضعیت سیستم", "حال سیستم", "وضعیت رزبری", "مشخصات سیستم", "دمای cpu", "دمای پردازنده")):
+        print(_system_status())
+        return True
+
+    if any(key in command for key in ("اینترنت", "اتصال شبکه", "پینگ")):
+        print(_internet_status())
+        return True
+
+    if any(key in command for key in ("آب و هوا", "آب وهوا", "هوا چطوره", "وضعیت هوا", "هواشناسی", "دمای هوا")):
+        city = ""
+        for marker in ("آب و هوای", "آب وهوا", "هوای", "هواشناسی"):
+            if marker in command:
+                city = command.split(marker, 1)[1].strip()
+                break
+        print(_weather(city))
+        return True
+
+    if any(key in command for key in ("ساعت چنده", "ساعت الان", "زمان الان", "تاریخ امروز", "امروز چندمه")):
+        now = datetime.datetime.now().astimezone()
+        print("آدا: " + now.strftime("الان %H:%M است؛ تاریخ میلادی %Y/%m/%d، روز %A است."))
+        return True
+
+    if any(key in command for key in ("اسم دستگاه", "نام دستگاه", "مدل رزبری", "سیستم عامل", "نسخه سیستم")):
+        print(f"آدا: دستگاه {platform.node()}، سیستم‌عامل {platform.system()} {platform.release()}، معماری {platform.machine()}، پایتون {platform.python_version()}.")
+        return True
+
+    if any(key in command for key in ("عدد تصادفی", "یه عدد", "یک عدد")):
+        print(f"آدا: عدد شانسی تو {random.randint(1, 100)} است!")
+        return True
+
+    if any(key in command for key in ("شوخی کن", "یه جوک", "جوک بگو")):
+        jokes = (
+            "چرا برنامه‌نویس‌ها طبیعت رو دوست دارن؟ چون پر از باگ‌های طبیعی‌ه!",
+            "رزبری پای چرا هیچ‌وقت عصبانی نمی‌شه؟ چون همیشه خنک نگهش می‌دارن!",
+            "به وای‌فای گفتم حالت چطوره؟ گفت وصلم، ولی رابطه‌مون ضعیفه!"
+        )
+        print("آدا: " + random.choice(jokes))
+        return True
+
+    if command:
+        print("آدا: این فرمان را هنوز بلد نیستم. بگو «راهنمای فرمان‌ها» تا فهرست را بگویم.")
     return True
+
 
 def push_to_talk_main() -> int:
     missing = [str(p) for p in (MODEL, VAD, LID, RECOGNIZER) if not p.exists()]
