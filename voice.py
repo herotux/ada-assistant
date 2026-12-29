@@ -160,12 +160,18 @@ def _system_status() -> str:
         lines.append(f"مدت روشن بودن: {hours} ساعت و {minutes} دقیقه")
     except (OSError, ValueError, IndexError):
         pass
+    host = socket.gethostname()
+    ip = "نامشخص"
     try:
-        host = socket.gethostname()
-        ip = socket.gethostbyname(host)
-        lines.append(f"نام دستگاه: {host}، آی‌پی محلی: {ip}")
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("1.1.1.1", 80))
+            ip = probe.getsockname()[0]
     except OSError:
-        pass
+        try:
+            ip = socket.gethostbyname(host)
+        except OSError:
+            pass
+    lines.append(f"نام دستگاه: {host}، آی‌پی محلی: {ip}")
     return "وضعیت رزبری پای:\n" + "\n".join(lines)
 
 def _internet_status() -> str:
