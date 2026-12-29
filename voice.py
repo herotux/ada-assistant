@@ -264,7 +264,7 @@ def live_main() -> int:
 
     try:
         assert recorder.stdout is not None and recognizer.stdin is not None
-        frame_bytes = 320 * 4  # 20 ms, mono float32 at 16 kHz
+        frame_bytes = 640 * 4  # 40 ms, mono float32 at 16 kHz (TinyASR live frame)
         while not stop_event.is_set():
             audio = recorder.stdout.read(frame_bytes)
             if not audio:
