@@ -10,11 +10,15 @@ MODEL = MODEL_DIR / "en-fa.tzf"
 VAD = MODEL_DIR / "silero_vad.onnx"
 LID = MODEL_DIR / "tinylid.bin"
 RECOGNIZER = ROOT / "build/ada-recognize"
-RECORD_SECONDS = int(os.environ.get("ADA_RECORD_SECONDS", "5"))
+RECORD_SECONDS = int(os.environ.get("ADA_RECORD_SECONDS", "8"))
 RECORD_RATE = 48000
 ASR_RATE = 16000
-OPEN_TERMINAL = {"ترمینال رو باز کن", "ترمینال را باز کن", "ترمینال باز کن",
-                 "ترمینال رو بازکن", "ترمینال را بازکن"}
+OPEN_TERMINAL = {
+    "ترمینال رو باز کن", "ترمینال را باز کن", "ترمینال باز کن",
+    "ترمینال رو بازکن", "ترمینال را بازکن",
+    "خط فرمان", "خط فرمان رو باز کن", "خط فرمان را باز کن",
+    "خط فرمان باز کن", "خط فرمان رو بازکن", "خط فرمان را بازکن",
+}
 EXIT = {"خروج", "تمام", "پایان", "exit", "quit"}
 
 def normalize(value: str) -> str:
@@ -46,7 +50,7 @@ def record_audio(destination: Path) -> bool:
             print("آدا: ضبط‌کننده به‌موقع متوقف نشد.")
             return False
 
-        if process.returncode != 0:
+        if process.returncode not in (0, 1):
             detail = (error or "").strip()
             print("آدا: ضبط صدا ناموفق بود." + (f" {detail}" if detail else ""))
             return False
@@ -125,7 +129,9 @@ def execute(text: str) -> bool:
     if command in EXIT:
         print("آدا: خداحافظ.")
         return False
-    if command in OPEN_TERMINAL or ("ترمینال" in command and "باز کن" in command):
+    if (command in OPEN_TERMINAL or
+            (("ترمینال" in command or "خط فرمان" in command) and
+             ("باز کن" in command or "بازکن" in command))):
         names = ("x-terminal-emulator", "lxterminal", "xfce4-terminal",
                  "gnome-terminal", "konsole", "xterm")
         preferred = os.environ.get("ADA_TERMINAL")
@@ -136,7 +142,7 @@ def execute(text: str) -> bool:
             subprocess.Popen([executable], close_fds=True)
             print("آدا: ترمینال باز شد.")
     elif command:
-        print("آدا: این فرمان هنوز تعریف نشده؛ فعلاً «ترمینال رو باز کن» را اجرا می‌کنم.")
+        print("آدا: این فرمان هنوز تعریف نشده است.")
     return True
 
 def main() -> int:
@@ -144,7 +150,7 @@ def main() -> int:
     if missing:
         print("آدا: نصب صوتی کامل نیست؛ ابتدا ./install-voice.sh را اجرا کن.")
         print("\n".join(missing)); return 2
-    print("آدا آماده است. برای گفتن فرمان Enter بزن؛ ضبط هر نوبت ۵ ثانیه است.")
+    print(f"آدا آماده است. برای گفتن فرمان Enter بزن؛ ضبط هر نوبت {RECORD_SECONDS} ثانیه است.")
     print("برای پایان، پس از ضبط بگو «خروج».")
     while True:
         try: input("\n[Enter] شروع ضبط...")
