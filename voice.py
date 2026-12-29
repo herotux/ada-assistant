@@ -38,7 +38,7 @@ EXIT = {"خروج", "تمام", "پایان", "exit", "quit"}
 def _respond(message: str) -> None:
     print(message)
     if _tts_speak is not None:
-        _tts_speak(message)
+        _tts_speak(message.removeprefix("آدا:").strip())
 
 def normalize(value: str) -> str:
     value = value.strip().replace("ي", "ی").replace("ك", "ک").replace("\u200c", " ")
