@@ -21,7 +21,6 @@ if (_VENV_PYTHON.is_file() and sys.prefix == sys.base_prefix
 MODEL_DIR = ROOT / "third_party/tinyasr/models"
 MODEL = MODEL_DIR / "en-fa.tzf"
 VAD = MODEL_DIR / "silero_vad.onnx"
-LID = MODEL_DIR / "tinylid.bin"
 RECOGNIZER = ROOT / "build/ada-recognize"
 LIVE_RECOGNIZER = ROOT / "build/ada-recognize-live"
 RECORD_SECONDS = int(os.environ.get("ADA_RECORD_SECONDS", "8"))
@@ -130,7 +129,7 @@ def transcribe(wav_path: Path) -> str:
         raw_path = Path(temp) / "audio.f32"
         wav_to_float32(wav_path, raw_path)
         result = subprocess.run(
-            [str(RECOGNIZER), str(MODEL), str(VAD), str(LID), str(raw_path)],
+            [str(RECOGNIZER), str(MODEL), str(VAD), str(raw_path)],
             check=True, capture_output=True, text=True,
             encoding="utf-8", errors="replace"
         )
@@ -318,7 +317,7 @@ def execute(text: str) -> bool:
 
 
 def push_to_talk_main() -> int:
-    missing = [str(p) for p in (MODEL, VAD, LID, RECOGNIZER) if not p.exists()]
+    missing = [str(p) for p in (MODEL, VAD, RECOGNIZER) if not p.exists()]
     if missing:
         print("آدا: نصب صوتی کامل نیست؛ ابتدا ./install-voice.sh را اجرا کن.")
         print("\n".join(missing)); return 2
@@ -442,7 +441,7 @@ def live_main() -> int:
         recorder_path, "--raw", "--rate", str(ASR_RATE),
         "--channels", "1", "--format", "f32", "-"
     ]
-    recognize_cmd = [str(LIVE_RECOGNIZER), str(MODEL), str(VAD), str(LID)]
+    recognize_cmd = [str(LIVE_RECOGNIZER), str(MODEL), str(VAD)]
 
     try:
         recorder = subprocess.Popen(
