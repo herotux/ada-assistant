@@ -148,7 +148,7 @@ int main(int argc, char **argv) {
     int capturing = 0;
     tinyasr_session *session = NULL;
 
-    fprintf(stderr, "ADA live recognizer ready (16 kHz, 20 ms frames).\n");
+    fprintf(stderr, "ADA live recognizer ready (16 kHz, 40 ms frames).\n");
 
     for (;;) {
         int got = read_chunk(chunk);
@@ -205,7 +205,28 @@ int main(int argc, char **argv) {
                 continue;
             }
 
-            fprintf(stderr, "TinyLID: %s (%.3f)\n", language, confidence);
+            float min_confidence = 0.50f;
+            const char *threshold_env = getenv("ADA_LID_MIN_CONFIDENCE");
+            if (threshold_env && *threshold_env) {
+                char *end = NULL;
+                float parsed = strtof(threshold_env, &end);
+                if (end != threshold_env && *end == '\\0' &&
+                    isfinite(parsed) && parsed >= 0.0f && parsed <= 1.0f) {
+                    min_confidence = parsed;
+                }
+            }
+            fprintf(stderr, "TinyLID: %s (%.3f, minimum %.2f)\\n",
+                    language, confidence, min_confidence);
+            if (confidence < min_confidence) {
+                fprintf(stderr, "TinyLID: confidence too low; waiting for speech again.\\n");
+                pending_count = 0;
+                voiced_blocks = 0;
+                capturing = 0;
+                pre_roll_count = 0;
+                pre_roll_next = 0;
+                continue;
+            }
+
             session = tinyasr_session_new(models, language, NULL, 1, 1,
                                           err, sizeof(err));
             if (!session) {
