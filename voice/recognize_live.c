@@ -5,11 +5,10 @@
 #include <math.h>
 
 #include "tinyasr.h"
-#include "tinylid.h"
 
 #define CHUNK_SAMPLES 640u       /* 40 ms at 16 kHz, TinyASR live frame */
 #define PREROLL_FRAMES 5u        /* 200 ms to preserve the start of a word */
-#define LID_SAMPLES 32000u       /* 2 seconds for language identification */
+#define STARTUP_SAMPLES 32000u  /* 2 seconds of audio retained for ASR startup */
 #define START_RMS 0.0040f
 
 static void emit(const char *json) {
@@ -69,76 +68,7 @@ int main(int argc, char **argv) {
         return 3;
     }
 
-    size_t lid_size = 0;
-    FILE *lf = fopen(argv[3], "rb");
-    if (!lf || fseek(lf, 0, SEEK_END) != 0) {
-        fprintf(stderr, "TinyLID model could not be opened.\n");
-        if (lf) fclose(lf);
-        tinyasr_free(models);
-        return 3;
-    }
-    long lid_len = ftell(lf);
-    if (lid_len <= 0 || fseek(lf, 0, SEEK_SET) != 0) {
-        fprintf(stderr, "TinyLID model is empty or unreadable.\n");
-        fclose(lf);
-        tinyasr_free(models);
-        return 3;
-    }
-    uint8_t *lid_data = malloc((size_t)lid_len);
-    if (!lid_data || fread(lid_data, 1, (size_t)lid_len, lf) != (size_t)lid_len) {
-        fprintf(stderr, "TinyLID model could not be read.\n");
-        free(lid_data);
-        fclose(lf);
-        tinyasr_free(models);
-        return 3;
-    }
-    fclose(lf);
-    lid_size = (size_t)lid_len;
-
-    TinylidModel *lid = tinylid_load(lid_data, lid_size);
-    free(lid_data);
-    if (!lid) {
-        fprintf(stderr, "TinyLID model loading failed.\n");
-        tinyasr_free(models);
-        return 4;
-    }
-
-    FILE *vf = fopen(argv[2], "rb");
-    if (!vf || fseek(vf, 0, SEEK_END) != 0) {
-        fprintf(stderr, "VAD model could not be opened.\n");
-        if (vf) fclose(vf);
-        tinylid_free(lid);
-        tinyasr_free(models);
-        return 3;
-    }
-    long vad_len = ftell(vf);
-    if (vad_len <= 0 || fseek(vf, 0, SEEK_SET) != 0) {
-        fprintf(stderr, "VAD model is empty or unreadable.\n");
-        fclose(vf);
-        tinylid_free(lid);
-        tinyasr_free(models);
-        return 3;
-    }
-    uint8_t *vad_data = malloc((size_t)vad_len);
-    if (!vad_data || fread(vad_data, 1, (size_t)vad_len, vf) != (size_t)vad_len) {
-        fprintf(stderr, "VAD model could not be read.\n");
-        free(vad_data);
-        fclose(vf);
-        tinylid_free(lid);
-        tinyasr_free(models);
-        return 3;
-    }
-    fclose(vf);
-    if (tinylid_set_vad(lid, vad_data, (size_t)vad_len) != 0) {
-        fprintf(stderr, "TinyLID VAD setup failed.\n");
-        free(vad_data);
-        tinylid_free(lid);
-        tinyasr_free(models);
-        return 4;
-    }
-    free(vad_data);
-
-    float pending[LID_SAMPLES];
+    float pending[STARTUP_SAMPLES];
     float chunk[CHUNK_SAMPLES];
     float pre_roll[PREROLL_FRAMES][CHUNK_SAMPLES];
     size_t pre_roll_count = 0;
@@ -185,53 +115,15 @@ int main(int argc, char **argv) {
                 }
             }
 
-            if (!started_now && pending_count + CHUNK_SAMPLES <= LID_SAMPLES) {
+            if (!started_now && pending_count + CHUNK_SAMPLES <= STARTUP_SAMPLES) {
                 memcpy(pending + pending_count, chunk, sizeof(chunk));
                 pending_count += CHUNK_SAMPLES;
             }
 
-            if (pending_count < LID_SAMPLES) continue;
+            if (pending_count < STARTUP_SAMPLES) continue;
 
-            char language[32] = {0};
-            float confidence = 0.0f;
-            int detected = tinylid_detect(lid, pending, pending_count,
-                                          "fa,en", language, sizeof(language),
-                                          &confidence);
-            if (detected != 1 || !language[0]) {
-                pending_count = 0;
-                voiced_blocks = 0;
-                capturing = 0;
-                pre_roll_count = 0;
-                pre_roll_next = 0;
-                continue;
-            }
-
-            float min_confidence = 0.50f;
-            const char *threshold_env = getenv("ADA_LID_MIN_CONFIDENCE");
-            if (threshold_env && *threshold_env) {
-                char *end = NULL;
-                float parsed = strtof(threshold_env, &end);
-                if (end != threshold_env && *end == '\0' &&
-                    isfinite(parsed) && parsed >= 0.0f && parsed <= 1.0f) {
-                    min_confidence = parsed;
-                }
-            }
-            fprintf(stderr, "TinyLID: %s (%.3f, minimum %.2f)\n",
-                    language, confidence, min_confidence);
-            if (confidence < min_confidence) {
-                /* Do not discard a real utterance just because language
-                   identification is uncertain. ADA is Persian-first; use
-                   a configurable fallback language and let TinyASR/VAD
-                   decide whether the audio contains recognizable speech. */
-                const char *fallback = getenv("ADA_LOW_CONFIDENCE_LANGUAGE");
-                if (!fallback || !*fallback) fallback = "fa";
-                fprintf(stderr,
-                        "TinyLID: confidence low; using fallback language %s.\n",
-                        fallback);
-                if (strcmp(fallback, "fa") == 0 || strcmp(fallback, "en") == 0) {
-                    snprintf(language, sizeof(language), "%s", fallback);
-                }
-            }
+            /* ADA is Persian-first: bypass language identification and always use Persian ASR. */
+            const char *language = "fa";
 
             session = tinyasr_session_new(models, language, NULL, 1, 1,
                                           err, sizeof(err));
@@ -283,7 +175,6 @@ int main(int argc, char **argv) {
     }
 
     finish_turn(&session);
-    tinylid_free(lid);
     tinyasr_free(models);
     return 0;
 }
