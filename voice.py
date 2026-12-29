@@ -356,14 +356,14 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
         if not command:
             return
 
-        # "آدا" is the only wake word. It may be spoken alone, followed
-        # by a command in the next utterance, or before a command directly.
-        match = re.match(r"^(?:آدا|ادا)(?:\s+|$)", command)
+        # Accept the wake word anywhere in the recognized utterance.
+        # Streaming ASR may prepend a short filler/noise token before "آدا".
+        match = re.search(r"(?:^|\\s)(آدا|ادا)(?=\\s|$)", command)
         if match:
             command = command[match.end():].strip()
             if not command:
                 wake_deadline = time.monotonic() + wake_timeout
-                _respond(f"آدا: جانم؟ تا {int(wake_timeout)} ثانیه گوش می‌دهم.")
+                _respond("آدا: در خدمتم، بفرما.")
                 return
             wake_deadline = 0.0
             if not execute(command):
