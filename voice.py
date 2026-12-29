@@ -356,9 +356,9 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
         if not command:
             return
 
-        # Accept the wake word anywhere in the recognized utterance.
-        # Streaming ASR may prepend a short filler/noise token before "آدا".
-        match = re.search(r"(?:^|\\s)(آدا|ادا)(?=\\s|$)", command)
+        # "دستیار" is the wake word. Accept it anywhere in the utterance
+        # because streaming ASR may prepend a short filler/noise token.
+        match = re.search(r"(?:^|\\s)(دستیار)(?=\\s|$)", command)
         if match:
             command = command[match.end():].strip()
             if not command:
@@ -463,7 +463,7 @@ def live_main() -> int:
     )
     output_thread.start()
 
-    print("آدا آماده است؛ در حالت انتظار است. اول بگو «آدا» تا بیدار شود؛ برای توقف Ctrl+C.")
+    print("آدا آماده است؛ در حالت انتظار است. اول بگو «دستیار» تا بیدار شود؛ برای توقف Ctrl+C.")
 
     try:
         assert recorder.stdout is not None and recognizer.stdin is not None
