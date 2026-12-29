@@ -7,7 +7,8 @@
 #include "tinyasr.h"
 #include "tinylid.h"
 
-#define CHUNK_SAMPLES 320u       /* 20 ms at 16 kHz */
+#define CHUNK_SAMPLES 640u       /* 40 ms at 16 kHz, TinyASR live frame */
+#define PREROLL_FRAMES 5u        /* 200 ms to preserve the start of a word */
 #define LID_SAMPLES 32000u       /* 2 seconds for language identification */
 #define START_RMS 0.0040f
 
@@ -139,6 +140,9 @@ int main(int argc, char **argv) {
 
     float pending[LID_SAMPLES];
     float chunk[CHUNK_SAMPLES];
+    float pre_roll[PREROLL_FRAMES][CHUNK_SAMPLES];
+    size_t pre_roll_count = 0;
+    size_t pre_roll_next = 0;
     size_t pending_count = 0;
     unsigned int voiced_blocks = 0;
     int capturing = 0;
@@ -155,20 +159,32 @@ int main(int argc, char **argv) {
         }
 
         if (!session) {
+            memcpy(pre_roll[pre_roll_next], chunk, sizeof(chunk));
+            pre_roll_next = (pre_roll_next + 1) % PREROLL_FRAMES;
+            if (pre_roll_count < PREROLL_FRAMES) pre_roll_count++;
+
             double energy = 0.0;
             for (size_t i = 0; i < CHUNK_SAMPLES; i++)
                 energy += (double)chunk[i] * chunk[i];
             float rms = (float)sqrt(energy / CHUNK_SAMPLES);
 
+            int started_now = 0;
             if (!capturing) {
                 if (rms >= START_RMS) voiced_blocks++;
                 else voiced_blocks = 0;
                 if (voiced_blocks < 2) continue;
                 capturing = 1;
+                started_now = 1;
                 pending_count = 0;
+                size_t oldest = (pre_roll_next + PREROLL_FRAMES - pre_roll_count) % PREROLL_FRAMES;
+                for (size_t i = 0; i < pre_roll_count; i++) {
+                    size_t slot = (oldest + i) % PREROLL_FRAMES;
+                    memcpy(pending + pending_count, pre_roll[slot], sizeof(chunk));
+                    pending_count += CHUNK_SAMPLES;
+                }
             }
 
-            if (pending_count + CHUNK_SAMPLES <= LID_SAMPLES) {
+            if (!started_now && pending_count + CHUNK_SAMPLES <= LID_SAMPLES) {
                 memcpy(pending + pending_count, chunk, sizeof(chunk));
                 pending_count += CHUNK_SAMPLES;
             }
@@ -184,6 +200,8 @@ int main(int argc, char **argv) {
                 pending_count = 0;
                 voiced_blocks = 0;
                 capturing = 0;
+                pre_roll_count = 0;
+                pre_roll_next = 0;
                 continue;
             }
 
@@ -195,6 +213,8 @@ int main(int argc, char **argv) {
                 pending_count = 0;
                 voiced_blocks = 0;
                 capturing = 0;
+                pre_roll_count = 0;
+                pre_roll_next = 0;
                 continue;
             }
 
@@ -210,6 +230,8 @@ int main(int argc, char **argv) {
             pending_count = 0;
             capturing = 0;
             voiced_blocks = 0;
+            pre_roll_count = 0;
+            pre_roll_next = 0;
             if (ended) finish_turn(&session);
             continue;
         }
