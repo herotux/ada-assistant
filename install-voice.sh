@@ -23,41 +23,50 @@ if [ "$(printf '%s\n' "1.85.0" "$CARGO_VERSION" | sort -V | head -n1)" != "1.85.
     exit 1
 fi
 
-echo "[3/5] Checking existing TinyASR source..."
-if [ ! -f "$SOURCE_DIR/Cargo.toml" ] ||
-   [ ! -f "$SOURCE_DIR/include/tinyasr.h" ] ||
-   [ ! -f "$SOURCE_DIR/include/tinylid.h" ]; then
-    echo "TinyASR source is incomplete. This installer will not clone or replace it."
+echo "[3/5] Checking TinyASR source..."
+if [ ! -d "$SOURCE_DIR" ]; then
+    mkdir -p third_party
+    git clone --depth 1 --filter=blob:none --sparse \
+        https://github.com/dkaraush/tinyasr.git "$SOURCE_DIR"
+    git -C "$SOURCE_DIR" sparse-checkout set --cone include src
+elif [ ! -f "$SOURCE_DIR/Cargo.toml" ] ||
+     [ ! -f "$SOURCE_DIR/include/tinyasr.h" ] ||
+     [ ! -f "$SOURCE_DIR/include/tinylid.h" ]; then
+    echo "Existing TinyASR directory is incomplete. It was not modified."
     exit 1
 fi
 
-echo "[4/5] Checking and extracting existing models..."
-for file in en-fa.tzf.gz silero_vad.onnx.gz tinylid.bin.gz; do
-    if [ ! -f "$MODEL_DIR/$file" ]; then
-        echo "Missing model: $MODEL_DIR/$file"
+echo "[4/5] Downloading and extracting bilingual models..."
+mkdir -p "$MODEL_DIR" build
+
+download_model() {
+    local name="$1"
+    local compressed="$MODEL_DIR/$name.gz"
+    local url="https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/$name.gz"
+
+    if [ ! -s "$compressed" ]; then
+        echo "Downloading $name.gz..."
+        curl -fL --retry 3 "$url" -o "$compressed.tmp"
+        mv "$compressed.tmp" "$compressed"
+    fi
+
+    gzip -t "$compressed"
+    gzip -dkf "$compressed"
+    if [ ! -s "$MODEL_DIR/$name" ]; then
+        echo "Model extraction failed: $MODEL_DIR/$name"
         exit 1
     fi
-    gzip -t "$MODEL_DIR/$file"
-done
+}
 
-gzip -dkf "$MODEL_DIR/en-fa.tzf.gz"
-gzip -dkf "$MODEL_DIR/silero_vad.onnx.gz"
-gzip -dkf "$MODEL_DIR/tinylid.bin.gz"
-
-for file in en-fa.tzf silero_vad.onnx tinylid.bin; do
-    if [ ! -s "$MODEL_DIR/$file" ]; then
-        echo "Extracted model is missing or empty: $MODEL_DIR/$file"
-        exit 1
-    fi
-done
+download_model "en-fa.tzf"
+download_model "silero_vad.onnx"
+download_model "tinylid.bin"
 
 echo "[5/5] Building ADA recognizer..."
 cargo build \
     --manifest-path "$SOURCE_DIR/Cargo.toml" \
     --release \
     --features c-api
-
-mkdir -p build
 
 cc -O3 -std=c11 \
     -I "$SOURCE_DIR/include" \
