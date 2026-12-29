@@ -9,7 +9,7 @@ MODEL_DIR="$SOURCE_DIR/models"
 
 echo "[1/5] Installing system dependencies..."
 sudo apt-get update
-sudo apt-get install -y build-essential curl git gzip alsa-utils
+sudo apt-get install -y build-essential curl git gzip alsa-utils pipewire-bin
 
 echo "[2/5] Checking Rust toolchain..."
 if ! command -v cargo >/dev/null 2>&1; then
