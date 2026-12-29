@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ADA push-to-talk voice commands for Raspberry Pi OS."""
 from __future__ import annotations
-import array, json, os, re, shutil, struct, subprocess, tempfile, wave
+import array, json, math, os, re, shutil, signal, struct, subprocess, tempfile, time, wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -11,7 +11,8 @@ VAD = MODEL_DIR / "silero_vad.onnx"
 LID = MODEL_DIR / "tinylid.bin"
 RECOGNIZER = ROOT / "build/ada-recognize"
 RECORD_SECONDS = int(os.environ.get("ADA_RECORD_SECONDS", "5"))
-RECORD_DEVICE = os.environ.get("ADA_RECORD_DEVICE", "default")
+RECORD_RATE = 48000
+ASR_RATE = 16000
 OPEN_TERMINAL = {"ترمینال رو باز کن", "ترمینال را باز کن", "ترمینال باز کن",
                  "ترمینال رو بازکن", "ترمینال را بازکن"}
 EXIT = {"خروج", "تمام", "پایان", "exit", "quit"}
@@ -22,30 +23,84 @@ def normalize(value: str) -> str:
     return " ".join(value.split()).lower()
 
 def record_audio(destination: Path) -> bool:
-    arecord = shutil.which("arecord")
-    if not arecord:
-        print("آدا: دستور arecord پیدا نشد؛ بسته alsa-utils را نصب کن.")
+    recorder = shutil.which("pw-record")
+    if not recorder:
+        print("آدا: دستور pw-record پیدا نشد؛ بسته pipewire-bin را نصب کن.")
         return False
-    cmd = [arecord, "-q", "-D", RECORD_DEVICE, "-t", "wav", "-f", "S16_LE",
-           "-r", "16000", "-c", "1", "-d", str(RECORD_SECONDS), str(destination)]
+
+    cmd = [recorder, "--rate", str(RECORD_RATE), "--channels", "1",
+           "--format", "s16", str(destination)]
     try:
-        subprocess.run(cmd, check=True)
+        process = subprocess.Popen(
+            cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE, text=True
+        )
+        time.sleep(RECORD_SECONDS)
+        if process.poll() is None:
+            process.send_signal(signal.SIGINT)
+        try:
+            _, error = process.communicate(timeout=4)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            _, error = process.communicate()
+            print("آدا: ضبط‌کننده به‌موقع متوقف نشد.")
+            return False
+
+        if process.returncode != 0:
+            detail = (error or "").strip()
+            print("آدا: ضبط صدا ناموفق بود." + (f" {detail}" if detail else ""))
+            return False
+        if not destination.exists() or destination.stat().st_size <= 44:
+            print("آدا: فایل ضبط‌شده خالی یا ناقص است.")
+            return False
         return True
-    except subprocess.CalledProcessError:
-        print("آدا: ضبط صدا ناموفق بود. ورودی میکروفون و ADA_RECORD_DEVICE را بررسی کن.")
+    except OSError as exc:
+        print(f"آدا: اجرای ضبط‌کننده ناموفق بود: {exc}")
         return False
+
+def _downsample_coefficients(taps: int = 63) -> list[float]:
+    # Windowed-sinc low-pass filter before 3:1 decimation (48 kHz -> 16 kHz).
+    if taps % 2 == 0:
+        raise ValueError("Filter tap count must be odd.")
+    midpoint = taps // 2
+    cutoff = 1.0 / 6.0
+    coeffs = []
+    for index in range(taps):
+        offset = index - midpoint
+        sinc = (2.0 * cutoff if offset == 0 else
+                math.sin(2.0 * math.pi * cutoff * offset) / (math.pi * offset))
+        window = 0.5 - 0.5 * math.cos(2.0 * math.pi * index / (taps - 1))
+        coeffs.append(sinc * window)
+    scale = sum(coeffs)
+    return [value / scale for value in coeffs]
 
 def wav_to_float32(source: Path, destination: Path) -> None:
     with wave.open(str(source), "rb") as wav:
-        if wav.getnchannels() != 1 or wav.getsampwidth() != 2 or wav.getframerate() != 16000:
-            raise ValueError("ورودی باید PCM تک‌کاناله، 16-bit و 16000Hz باشد.")
+        if (wav.getnchannels() != 1 or wav.getsampwidth() != 2 or
+                wav.getframerate() != RECORD_RATE):
+            raise ValueError("ضبط باید PCM تک‌کاناله، 16-bit و 48000Hz باشد.")
         samples = array.array("h", wav.readframes(wav.getnframes()))
+
     if os.sys.byteorder != "little":
         samples.byteswap()
+
+    coeffs = _downsample_coefficients()
+    midpoint = len(coeffs) // 2
+    output_count = (len(samples) + 2) // 3
+
     with destination.open("wb") as raw:
-        for start in range(0, len(samples), 8192):
-            chunk = samples[start:start + 8192]
-            raw.write(struct.pack("<" + "f" * len(chunk), *(s / 32768.0 for s in chunk)))
+        for start in range(0, output_count, 2048):
+            floats = []
+            end = min(start + 2048, output_count)
+            for output_index in range(start, end):
+                center = output_index * 3
+                total = 0.0
+                for tap, coefficient in enumerate(coeffs):
+                    sample_index = center + tap - midpoint
+                    if 0 <= sample_index < len(samples):
+                        total += samples[sample_index] * coefficient
+                floats.append(total / 32768.0)
+            raw.write(struct.pack("<" + "f" * len(floats), *floats))
 
 def transcribe(wav_path: Path) -> str:
     with tempfile.TemporaryDirectory(prefix="ada-") as temp:
