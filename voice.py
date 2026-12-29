@@ -5,7 +5,10 @@ import array, json, os, re, shutil, struct, subprocess, tempfile, wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-MODEL, VAD = ROOT / "models/fa.tzf", ROOT / "models/silero_vad.onnx"
+MODEL_DIR = ROOT / "third_party/tinyasr/models"
+MODEL = MODEL_DIR / "en-fa.tzf"
+VAD = MODEL_DIR / "silero_vad.onnx"
+LID = MODEL_DIR / "tinylid.bin"
 RECOGNIZER = ROOT / "build/ada-recognize"
 RECORD_SECONDS = int(os.environ.get("ADA_RECORD_SECONDS", "5"))
 RECORD_DEVICE = os.environ.get("ADA_RECORD_DEVICE", "default")
@@ -48,8 +51,11 @@ def transcribe(wav_path: Path) -> str:
     with tempfile.TemporaryDirectory(prefix="ada-") as temp:
         raw_path = Path(temp) / "audio.f32"
         wav_to_float32(wav_path, raw_path)
-        result = subprocess.run([str(RECOGNIZER), str(MODEL), str(VAD), str(raw_path)],
-                                check=True, capture_output=True, text=True)
+        result = subprocess.run(
+            [str(RECOGNIZER), str(MODEL), str(VAD), str(LID), str(raw_path)],
+            check=True, capture_output=True, text=True,
+            encoding="utf-8", errors="replace"
+        )
         words = []
         for line in result.stdout.splitlines():
             try: payload = json.loads(line)
@@ -79,7 +85,7 @@ def execute(text: str) -> bool:
     return True
 
 def main() -> int:
-    missing = [str(p) for p in (MODEL, VAD, RECOGNIZER) if not p.exists()]
+    missing = [str(p) for p in (MODEL, VAD, LID, RECOGNIZER) if not p.exists()]
     if missing:
         print("آدا: نصب صوتی کامل نیست؛ ابتدا ./install-voice.sh را اجرا کن.")
         print("\n".join(missing)); return 2
