@@ -295,6 +295,10 @@ def execute(text: str) -> bool:
         _respond(f"آدا: عدد شانسی تو {random.randint(1, 100)} است!")
         return True
 
+    if any(key in command for key in ("تست صدا", "صدا رو تست کن", "صداتو تست کن")):
+        _respond("آدا: سلام! صدای من با موتور آفلاین Tiny Ava فعال است.")
+        return True
+
     if any(key in command for key in ("شوخی کن", "یه جوک", "جوک بگو")):
         jokes = (
             "چرا برنامه‌نویس‌ها طبیعت رو دوست دارن؟ چون پر از باگ‌های طبیعی‌ه!",
