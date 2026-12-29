@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""ADA push-to-talk voice commands for Raspberry Pi OS."""
+"""ADA always-listening, offline voice commands for Raspberry Pi OS."""
 from __future__ import annotations
-import array, json, math, os, re, shutil, signal, struct, subprocess, tempfile, time, wave
+import array, json, math, os, re, shutil, signal, struct, subprocess, tempfile, time, wave, threading, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -10,6 +10,7 @@ MODEL = MODEL_DIR / "en-fa.tzf"
 VAD = MODEL_DIR / "silero_vad.onnx"
 LID = MODEL_DIR / "tinylid.bin"
 RECOGNIZER = ROOT / "build/ada-recognize"
+LIVE_RECOGNIZER = ROOT / "build/ada-recognize-live"
 RECORD_SECONDS = int(os.environ.get("ADA_RECORD_SECONDS", "8"))
 RECORD_RATE = 48000
 ASR_RATE = 16000
@@ -145,7 +146,7 @@ def execute(text: str) -> bool:
         print("آدا: این فرمان هنوز تعریف نشده است.")
     return True
 
-def main() -> int:
+def push_to_talk_main() -> int:
     missing = [str(p) for p in (MODEL, VAD, LID, RECOGNIZER) if not p.exists()]
     if missing:
         print("آدا: نصب صوتی کامل نیست؛ ابتدا ./install-voice.sh را اجرا کن.")
@@ -163,6 +164,144 @@ def main() -> int:
             except (subprocess.CalledProcessError, ValueError, OSError) as exc:
                 print(f"آدا: خطا در تشخیص گفتار: {exc}"); continue
         if not execute(text): return 0
+
+
+def _word_texts(items) -> list[str]:
+    if not isinstance(items, list):
+        return []
+    return [str(item.get("text", "")).strip()
+            for item in items if isinstance(item, dict) and item.get("text")]
+
+def _live_output_loop(process, stop_event: threading.Event) -> None:
+    committed: list[str] = []
+    partial: list[str] = []
+    last_width = 0
+
+    for line in process.stdout:
+        if stop_event.is_set():
+            break
+        try:
+            payload = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+
+        if isinstance(payload, dict) and payload.get("type") == "turn_end":
+            words = committed + partial
+            text = " ".join(word for word in words if word).strip()
+            sys.stdout.write("\r" + (" " * last_width) + "\r")
+            sys.stdout.flush()
+            if text and not execute(text):
+                stop_event.set()
+            committed, partial, last_width = [], [], 0
+            continue
+
+        events = payload if isinstance(payload, list) else [payload]
+        for event in events:
+            if not isinstance(event, dict):
+                continue
+            kind = event.get("type")
+            if kind == "commit":
+                committed.extend(_word_texts(event.get("words")))
+                partial = []
+            elif kind == "replace":
+                committed = _word_texts(event.get("words"))
+                partial = []
+            elif kind == "partial":
+                partial = (_word_texts(event.get("open")) +
+                           _word_texts(event.get("tail")))
+
+        preview = " ".join(committed + partial).strip()
+        if preview:
+            shown = "آدا می‌شنود: " + preview
+            sys.stdout.write("\r" + shown + (" " * max(0, last_width - len(shown))))
+            sys.stdout.flush()
+            last_width = len(shown)
+
+    if not stop_event.is_set() and (committed or partial):
+        text = " ".join(committed + partial).strip()
+        if text:
+            sys.stdout.write("\n")
+            execute(text)
+
+def live_main() -> int:
+    missing = [str(p) for p in (MODEL, VAD, LID, LIVE_RECOGNIZER) if not p.exists()]
+    if missing:
+        print("آدا: نصب حالت زنده کامل نیست؛ ابتدا ./install-voice.sh را اجرا کن.")
+        print("\n".join(missing))
+        return 2
+
+    recorder_path = shutil.which("pw-record")
+    if not recorder_path:
+        print("آدا: دستور pw-record پیدا نشد؛ بسته pipewire-bin را نصب کن.")
+        return 2
+
+    record_cmd = [
+        recorder_path, "--raw", "--rate", str(ASR_RATE),
+        "--channels", "1", "--format", "f32", "-"
+    ]
+    recognize_cmd = [str(LIVE_RECOGNIZER), str(MODEL), str(VAD), str(LID)]
+
+    try:
+        recorder = subprocess.Popen(
+            record_cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, bufsize=0
+        )
+        recognizer = subprocess.Popen(
+            recognize_cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=None, bufsize=0, text=True, encoding="utf-8", errors="replace"
+        )
+    except OSError as exc:
+        print(f"آدا: راه‌اندازی شنیدن زنده ناموفق بود: {exc}")
+        return 2
+
+    stop_event = threading.Event()
+    output_thread = threading.Thread(
+        target=_live_output_loop, args=(recognizer, stop_event), daemon=True
+    )
+    output_thread.start()
+
+    print("آدا آماده است؛ پیوسته گوش می‌دهد. برای توقف Ctrl+C یا بگو «خروج».")
+
+    try:
+        assert recorder.stdout is not None and recognizer.stdin is not None
+        frame_bytes = 320 * 4  # 20 ms, mono float32 at 16 kHz
+        while not stop_event.is_set():
+            audio = recorder.stdout.read(frame_bytes)
+            if not audio:
+                break
+            recognizer.stdin.write(audio)
+    except KeyboardInterrupt:
+        print("\nآدا: در حال توقف...")
+    except (BrokenPipeError, OSError) as exc:
+        if not stop_event.is_set():
+            print(f"\nآدا: جریان صوتی قطع شد: {exc}")
+    finally:
+        stop_event.set()
+        if recorder.poll() is None:
+            recorder.terminate()
+        try:
+            recorder.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            recorder.kill()
+            recorder.wait()
+        if recorder.stdout:
+            recorder.stdout.close()
+
+        if recognizer.stdin and not recognizer.stdin.closed:
+            recognizer.stdin.close()
+        try:
+            recognizer.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            recognizer.kill()
+            recognizer.wait()
+        output_thread.join(timeout=2)
+
+    return 0
+
+def main() -> int:
+    if os.environ.get("ADA_PUSH_TO_TALK") == "1":
+        return push_to_talk_main()
+    return live_main()
 
 if __name__ == "__main__":
     raise SystemExit(main())
