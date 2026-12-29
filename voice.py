@@ -346,7 +346,7 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
 
         # "آدا" is the only wake word. It may be spoken alone, followed
         # by a command in the next utterance, or before a command directly.
-        match = re.match(r"^(?:آدا|ادا)(?:\\s+|$)", command)
+        match = re.match(r"^(?:آدا|ادا)(?:\s+|$)", command)
         if match:
             command = command[match.end():].strip()
             if not command:
