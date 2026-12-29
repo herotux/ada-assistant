@@ -130,9 +130,11 @@ def execute(text: str) -> bool:
     if command in EXIT:
         print("آدا: خداحافظ.")
         return False
-    if (command in OPEN_TERMINAL or
-            (("ترمینال" in command or "خط فرمان" in command) and
-             ("باز کن" in command or "بازکن" in command))):
+    terminal_requested = any(term in command for term in
+                             ("ترمینال", "خط فرمان", "terminal"))
+    open_requested = any(verb in command for verb in
+                         ("باز کن", "بازکن", "بازکرد", "بگشا", "open"))
+    if (command in OPEN_TERMINAL or (terminal_requested and open_requested)):
         names = ("x-terminal-emulator", "lxterminal", "xfce4-terminal",
                  "gnome-terminal", "konsole", "xterm")
         preferred = os.environ.get("ADA_TERMINAL")
