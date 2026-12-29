@@ -75,6 +75,13 @@ cc -O3 -std=c11 \
     -ldl -lpthread -lm \
     -o build/ada-recognize
 
+cc -O3 -std=c11 \
+    -I "$SOURCE_DIR/include" \
+    voice/recognize_live.c \
+    "$SOURCE_DIR/target/release/libtinyasr.a" \
+    -ldl -lpthread -lm \
+    -o build/ada-recognize-live
+
 chmod +x voice.py
 chmod +x install-voice.sh
 
