@@ -219,13 +219,18 @@ int main(int argc, char **argv) {
             fprintf(stderr, "TinyLID: %s (%.3f, minimum %.2f)\n",
                     language, confidence, min_confidence);
             if (confidence < min_confidence) {
-                fprintf(stderr, "TinyLID: confidence too low; waiting for speech again.\n");
-                pending_count = 0;
-                voiced_blocks = 0;
-                capturing = 0;
-                pre_roll_count = 0;
-                pre_roll_next = 0;
-                continue;
+                /* Do not discard a real utterance just because language
+                   identification is uncertain. ADA is Persian-first; use
+                   a configurable fallback language and let TinyASR/VAD
+                   decide whether the audio contains recognizable speech. */
+                const char *fallback = getenv("ADA_LOW_CONFIDENCE_LANGUAGE");
+                if (!fallback || !*fallback) fallback = "fa";
+                fprintf(stderr,
+                        "TinyLID: confidence low; using fallback language %s.\n",
+                        fallback);
+                if (strcmp(fallback, "fa") == 0 || strcmp(fallback, "en") == 0) {
+                    snprintf(language, sizeof(language), "%s", fallback);
+                }
             }
 
             session = tinyasr_session_new(models, language, NULL, 1, 1,
