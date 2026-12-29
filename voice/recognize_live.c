@@ -146,6 +146,7 @@ int main(int argc, char **argv) {
     size_t pending_count = 0;
     unsigned int voiced_blocks = 0;
     int capturing = 0;
+    unsigned int silence_blocks = 0;
     tinyasr_session *session = NULL;
 
     fprintf(stderr, "ADA live recognizer ready (16 kHz, 40 ms frames).\n");
@@ -257,8 +258,23 @@ int main(int argc, char **argv) {
             continue;
         }
 
-        if (push_chunk(session, chunk, CHUNK_SAMPLES))
+        /* TinyASR's EOU event is useful when present, but do not depend on
+           its JSON formatting or confidence threshold to end a spoken turn.
+           A short trailing-silence endpoint guarantees command dispatch. */
+        double energy = 0.0;
+        for (size_t i = 0; i < CHUNK_SAMPLES; i++)
+            energy += (double)chunk[i] * chunk[i];
+        float rms = (float)sqrt(energy / CHUNK_SAMPLES);
+
+        int ended = push_chunk(session, chunk, CHUNK_SAMPLES);
+        if (rms < START_RMS) silence_blocks++;
+        else silence_blocks = 0;
+
+        /* 15 x 40 ms = 600 ms of trailing silence. */
+        if (ended || silence_blocks >= 15) {
             finish_turn(&session);
+            silence_blocks = 0;
+        }
     }
 
     finish_turn(&session);
