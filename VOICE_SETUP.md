@@ -8,7 +8,7 @@ A tiny, offline-first Persian command assistant for Linux and Raspberry Pi.
 - Opens the first available terminal emulator in the current graphical desktop session.
 - Does not execute shell commands or access the network.
 
-> This first version uses typed input. Speech recognition (TinyASR), wake-word detection, and TTS are intentionally not included yet; they will be added as separate modules after the basic command flow is verified.
+> The base MVP uses typed input. The Raspberry Pi voice branch now includes an optional continuous, offline speech-recognition module; wake-word detection and TTS are still separate future features.
 
 ## Requirements
 
@@ -43,7 +43,7 @@ MIT (see `LICENSE`).
 
 ## Voice commands on Raspberry Pi OS
 
-A Raspberry Pi voice-input prototype is available on the `feature/raspberry-pi-voice` branch.
-It uses offline Persian TinyASR and a push-to-talk recording loop.
+A Raspberry Pi voice module is available on the `feature/raspberry-pi-voice` branch.
+It uses PipeWire live audio, TinyLID, Silero VAD, and TinyASR streaming sessions for continuous offline Persian/English recognition. The older timed push-to-talk mode remains available as a fallback.
 
 See [voice/README.md](voice/README.md) for setup and microphone configuration.
