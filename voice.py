@@ -365,13 +365,16 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
                 wake_deadline = time.monotonic() + wake_timeout
                 _respond("آدا: در خدمتم، بفرما.")
                 return
-            wake_deadline = 0.0
+            # Keep the assistant awake briefly after every command so follow-up
+            # commands do not require repeating the wake word immediately.
+            wake_deadline = time.monotonic() + wake_timeout
             if not execute(command):
                 stop_event.set()
             return
 
         if time.monotonic() <= wake_deadline:
-            wake_deadline = 0.0
+            # Refresh the follow-up window after each accepted command.
+            wake_deadline = time.monotonic() + wake_timeout
             if not execute(command):
                 stop_event.set()
         # Otherwise discard the utterance silently: ADA is asleep.
