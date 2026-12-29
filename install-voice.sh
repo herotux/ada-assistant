@@ -8,11 +8,11 @@ SOURCE_DIR="third_party/tinyasr"
 MODEL_DIR="$SOURCE_DIR/models"
 TTS_MODEL_DIR="third_party/tiny-ava"
 
-echo "[1/6] Installing system dependencies..."
+echo "[1/7] Installing system dependencies..."
 sudo apt-get update
 sudo apt-get install -y build-essential curl git gzip alsa-utils pipewire-bin python3-venv
 
-echo "[2/6] Checking Rust toolchain..."
+echo "[2/7] Checking Rust toolchain..."
 if ! command -v cargo >/dev/null 2>&1; then
     echo "Cargo is required. Install Rust 1.85 or newer, then rerun this script."
     exit 1
@@ -24,7 +24,7 @@ if [ "$(printf '%s\n' "1.85.0" "$CARGO_VERSION" | sort -V | head -n1)" != "1.85.
     exit 1
 fi
 
-echo "[3/6] Checking TinyASR source..."
+echo "[3/7] Checking TinyASR source..."
 if [ ! -d "$SOURCE_DIR" ]; then
     mkdir -p third_party
     git clone --depth 1 --filter=blob:none --sparse \
@@ -37,7 +37,7 @@ elif [ ! -f "$SOURCE_DIR/Cargo.toml" ] ||
     exit 1
 fi
 
-echo "[4/6] Downloading and extracting bilingual models..."
+echo "[4/7] Downloading and extracting bilingual models..."
 mkdir -p "$MODEL_DIR" build
 
 download_model() {
@@ -63,14 +63,14 @@ download_model "en-fa.tzf"
 download_model "silero_vad.onnx"
 download_model "tinylid.bin"
 
-echo "[5/6] Installing isolated Python TTS runtime..."
+echo "[5/7] Installing isolated Python TTS runtime..."
 if [ ! -x ".venv/bin/python" ]; then
     python3 -m venv .venv
 fi
 .venv/bin/python -m pip install --upgrade pip
 .venv/bin/python -m pip install --prefer-binary "numpy>=1.26,<3" "onnxruntime>=1.22,<2"
 
-echo "[6/6] Downloading Tiny-Ava v2 and Persian G2P models..."
+echo "[6/7] Downloading Tiny-Ava v2 and Persian G2P models..."
 mkdir -p "$TTS_MODEL_DIR"
 download_tts_asset() {
     local url="$1"
@@ -99,7 +99,7 @@ download_tts_asset \
 echo "Verifying Tiny-Ava v2 model..."
 echo "ee49d4f51882cd7acbcd28ce7ace570e47897018d03db410b6b883bcc818bed2  $TTS_MODEL_DIR/tiny-ava-v2.onnx" | sha256sum -c -
 
-echo "Building ADA recognizer..."
+echo "[7/7] Building ADA recognizer..."
 cargo build \
     --manifest-path "$SOURCE_DIR/Cargo.toml" \
     --release \
