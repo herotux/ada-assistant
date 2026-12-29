@@ -2,3 +2,6 @@
 /build/
 __pycache__/
 *.py[cod]
+
+/.venv/
+/third_party/tiny-ava/
