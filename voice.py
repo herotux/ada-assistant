@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""ADA push-to-talk voice commands for Raspberry Pi OS."""
+from __future__ import annotations
+import array, json, os, shutil, struct, subprocess, tempfile, wave
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+MODEL, VAD = ROOT / "models/fa.tzf", ROOT / "models/silero_vad.onnx"
+RECOGNIZER = ROOT / "build/ada-recognize"
+RECORD_SECONDS = int(os.environ.get("ADA_RECORD_SECONDS", "5"))
+RECORD_DEVICE = os.environ.get("ADA_RECORD_DEVICE", "default")
+OPEN_TERMINAL = {"ترمینال رو باز کن", "ترمینال را باز کن", "ترمینال باز کن",
+                 "ترمینال رو بازکن", "ترمینال را بازکن"}
+EXIT = {"خروج", "تمام", "پایان", "exit", "quit"}
+
+def normalize(value: str) -> str:
+    return " ".join(value.strip().replace("ي", "ی").replace("ك", "ک")
+                    .replace("\u200c", " ").split()).lower()
+
+def record_audio(destination: Path) -> bool:
+    arecord = shutil.which("arecord")
+    if not arecord:
+        print("آدا: دستور arecord پیدا نشد؛ بسته alsa-utils را نصب کن.")
+        return False
+    cmd = [arecord, "-q", "-D", RECORD_DEVICE, "-t", "wav", "-f", "S16_LE",
+           "-r", "16000", "-c", "1", "-d", str(RECORD_SECONDS), str(destination)]
+    try:
+        subprocess.run(cmd, check=True)
+        return True
+    except subprocess.CalledProcessError:
+        print("آدا: ضبط صدا ناموفق بود. ورودی میکروفون و ADA_RECORD_DEVICE را بررسی کن.")
+        return False
+
+def wav_to_float32(source: Path, destination: Path) -> None:
+    with wave.open(str(source), "rb") as wav:
+        if wav.getnchannels() != 1 or wav.getsampwidth() != 2 or wav.getframerate() != 16000:
+            raise ValueError("ورودی باید PCM تک‌کاناله، 16-bit و 16000Hz باشد.")
+        samples = array.array("h", wav.readframes(wav.getnframes()))
+    if os.sys.byteorder != "little":
+        samples.byteswap()
+    with destination.open("wb") as raw:
+        for start in range(0, len(samples), 8192):
+            chunk = samples[start:start + 8192]
+            raw.write(struct.pack("<" + "f" * len(chunk), *(s / 32768.0 for s in chunk)))
+
+def transcribe(wav_path: Path) -> str:
+    with tempfile.TemporaryDirectory(prefix="ada-") as temp:
+        raw_path = Path(temp) / "audio.f32"
+        wav_to_float32(wav_path, raw_path)
+        result = subprocess.run([str(RECOGNIZER), str(MODEL), str(VAD), str(raw_path)],
+                                check=True, capture_output=True, text=True)
+        words = []
+        for line in result.stdout.splitlines():
+            try: payload = json.loads(line)
+            except json.JSONDecodeError: continue
+            if isinstance(payload, list):
+                words.extend(item.get("text", "") for item in payload if isinstance(item, dict))
+        return "".join(words).strip()
+
+def execute(text: str) -> bool:
+    command = normalize(text)
+    print(f"آدا شنید: {text or 'صدای قابل تشخیص نبود'}")
+    if command in EXIT:
+        print("آدا: خداحافظ.")
+        return False
+    if command in OPEN_TERMINAL:
+        names = ("x-terminal-emulator", "lxterminal", "xfce4-terminal",
+                 "gnome-terminal", "konsole", "xterm")
+        preferred = os.environ.get("ADA_TERMINAL")
+        executable = shutil.which(preferred) if preferred else next(
+            (shutil.which(name) for name in names if shutil.which(name)), None)
+        if not executable: print("آدا: ترمینال گرافیکی پیدا نشد.")
+        else:
+            subprocess.Popen([executable], close_fds=True)
+            print("آدا: ترمینال باز شد.")
+    elif command:
+        print("آدا: این فرمان هنوز تعریف نشده؛ فعلاً «ترمینال رو باز کن» را اجرا می‌کنم.")
+    return True
+
+def main() -> int:
+    missing = [str(p) for p in (MODEL, VAD, RECOGNIZER) if not p.exists()]
+    if missing:
+        print("آدا: نصب صوتی کامل نیست؛ ابتدا ./install-voice.sh را اجرا کن.")
+        print("\n".join(missing)); return 2
+    print("آدا آماده است. برای گفتن فرمان Enter بزن؛ ضبط هر نوبت ۵ ثانیه است.")
+    print("برای پایان، پس از ضبط بگو «خروج».")
+    while True:
+        try: input("\n[Enter] شروع ضبط...")
+        except (EOFError, KeyboardInterrupt):
+            print("\nآدا: خداحافظ."); return 0
+        with tempfile.TemporaryDirectory(prefix="ada-record-") as temp:
+            wav_path = Path(temp) / "command.wav"
+            if not record_audio(wav_path): continue
+            try: text = transcribe(wav_path)
+            except (subprocess.CalledProcessError, ValueError, OSError) as exc:
+                print(f"آدا: خطا در تشخیص گفتار: {exc}"); continue
+        if not execute(text): return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())
