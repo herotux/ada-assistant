@@ -21,6 +21,7 @@ if (_VENV_PYTHON.is_file() and sys.prefix == sys.base_prefix
 MODEL_DIR = ROOT / "third_party/tinyasr/models"
 MODEL = MODEL_DIR / "en-fa.tzf"
 VAD = MODEL_DIR / "silero_vad.onnx"
+LID = MODEL_DIR / "tinylid.bin"  # Used only by the optional push-to-talk recognizer.
 RECOGNIZER = ROOT / "build/ada-recognize"
 LIVE_RECOGNIZER = ROOT / "build/ada-recognize-live"
 RECORD_SECONDS = int(os.environ.get("ADA_RECORD_SECONDS", "8"))
@@ -129,7 +130,7 @@ def transcribe(wav_path: Path) -> str:
         raw_path = Path(temp) / "audio.f32"
         wav_to_float32(wav_path, raw_path)
         result = subprocess.run(
-            [str(RECOGNIZER), str(MODEL), str(VAD), str(raw_path)],
+            [str(RECOGNIZER), str(MODEL), str(VAD), str(LID), str(raw_path)],
             check=True, capture_output=True, text=True,
             encoding="utf-8", errors="replace"
         )
@@ -426,7 +427,7 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
             dispatch_recognized(text)
 
 def live_main() -> int:
-    missing = [str(p) for p in (MODEL, VAD, LID, LIVE_RECOGNIZER) if not p.exists()]
+    missing = [str(p) for p in (MODEL, VAD, LIVE_RECOGNIZER) if not p.exists()]
     if missing:
         print("آدا: نصب حالت زنده کامل نیست؛ ابتدا ./install-voice.sh را اجرا کن.")
         print("\n".join(missing))
