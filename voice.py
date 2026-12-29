@@ -14,7 +14,7 @@ OPEN_TERMINAL = {"ترمینال رو باز کن", "ترمینال را باز 
 EXIT = {"خروج", "تمام", "پایان", "exit", "quit"}
 
 def normalize(value: str) -> str:
-    value = value.strip().replace("ي", "ی").replace("ك", "ک").replace("\\u200c", " ")
+    value = value.strip().replace("ي", "ی").replace("ك", "ک").replace("\u200c", " ")
     value = re.sub(r"[،؛,.!?؟:]+", " ", value)
     return " ".join(value.split()).lower()
 
