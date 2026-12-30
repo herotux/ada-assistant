@@ -6,6 +6,11 @@ import datetime, platform, random, socket, urllib.parse, urllib.request
 from pathlib import Path
 
 try:
+    from voice import features as _features
+except ImportError:
+    _features = None
+
+try:
     from voice.tts_tiny_ava import speak as _tts_speak, warmup as _tts_warmup
 except ImportError:
     _tts_speak = None
@@ -282,6 +287,12 @@ def execute(text: str) -> bool:
         _respond("آدا: خداحافظ.")
         return False
 
+    if _features is not None:
+        feature_response = _features.handle(command, respond=_respond)
+        if feature_response:
+            _respond("آدا: " + feature_response)
+            return True
+
     if command in OPEN_TERMINAL or (
         any(term in command for term in ("ترمینال", "خط فرمان", "terminal")) and
         any(verb in command for verb in ("باز کن", "بازکن", "بازکرد", "بگشا", "open"))
@@ -342,7 +353,7 @@ def execute(text: str) -> bool:
         return True
 
     if any(key in command for key in ("راهنما", "چه فرمان", "چه کارهایی", "بلدی")):
-        _respond("آدا: این فرمان‌ها را امتحان کن. یک: وضعیت سیستم یا دمای پردازنده. دو: اینترنت وصله؟ سه: آب‌وهوا. چهار: ساعت و تاریخ. پنج: مشخصات سیستم. شش: عدد تصادفی. هفت: جوک بگو. هشت: ترمینال رو باز کن. نه: خروج.")
+        _respond("آدا: فرمان‌ها: وضعیت سیستم، اینترنت، آب‌وهوا، ساعت و تاریخ، مشخصات دستگاه، عدد تصادفی، جوک، ترمینال؛ موسیقی پخش کن، مکث، ادامه، آهنگ بعدی و قبلی، صدا کم و زیاد؛ کنترل آزمایشی شیشه‌ها و چراغ کابین؛ یادداشت و یادآوری؛ بررسی ایمیل. برای جزئیات بگو راهنمای موسیقی یا راهنمای خودرو.")
         return True
 
     if command:
@@ -541,6 +552,8 @@ def live_main() -> int:
     return 0
 
 def main() -> int:
+    if _features is not None:
+        _features.start_background(_respond)
     if os.environ.get("ADA_PUSH_TO_TALK") == "1":
         return push_to_talk_main()
     return live_main()
