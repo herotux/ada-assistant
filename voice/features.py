@@ -92,7 +92,87 @@ def _mpv(command: list, timeout: float = 1.0):
     except (OSError, ValueError, json.JSONDecodeError):
         return None
 
+def _mounted_music_sources() -> list[Path]:
+    """Return likely removable-media roots mounted by Raspberry Pi OS / desktop automounters."""
+    roots: list[Path] = []
+    candidates = [Path("/media") / os.environ.get("USER", ""), Path("/run/media") / os.environ.get("USER", ""), Path("/mnt")]
+    for base in candidates:
+        if not base.is_dir():
+            continue
+        try:
+            for child in base.iterdir():
+                if child.is_dir() and os.path.ismount(child):
+                    roots.append(child.resolve())
+        except OSError:
+            continue
+    # Some systems mount a USB volume directly below /media or /run/media.
+    for base in (Path("/media"), Path("/run/media")):
+        if base.is_dir():
+            try:
+                if os.path.ismount(base):
+                    roots.append(base.resolve())
+            except OSError:
+                pass
+    unique: list[Path] = []
+    seen = set()
+    for root in roots:
+        key = str(root)
+        if key not in seen:
+            seen.add(key)
+            unique.append(root)
+    return unique
+
+
+def _audio_tracks(root: Path) -> list[str]:
+    try:
+        return sorted(
+            str(p) for p in root.rglob("*")
+            if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS
+        )
+    except (OSError, PermissionError):
+        return []
+
+
+def _start_music(root: Path, command: str) -> str:
+    player = shutil_which("mpv")
+    if not player:
+        return "پخش‌کننده ام‌پی‌وی نصب نیست. دستور نصب: sudo apt install mpv"
+    tracks = _audio_tracks(root)
+    if not tracks:
+        return f"در «{root.name or root}» فایل موسیقی پیدا نکردم."
+    try:
+        MPV_SOCKET.unlink(missing_ok=True)
+        launch = [player, "--no-video", "--force-window=no", "--idle=yes",
+                  "--loop-playlist=inf", f"--input-ipc-server={MPV_SOCKET}"]
+        if any(x in command for x in ("تصادفی", "شانسی")):
+            launch.append("--shuffle")
+        subprocess.Popen(
+            [*launch, *tracks],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return f"پخش از «{root.name or root}» شروع شد؛ {len(tracks)} آهنگ پیدا کردم."
+    except OSError as exc:
+        return f"اجرای پخش‌کننده ناموفق بود: {exc}"
+
+
+_PENDING_USB_SOURCES: list[Path] = []
+
+
 def _music(command: str) -> str | None:
+    global _PENDING_USB_SOURCES
+    if _PENDING_USB_SOURCES:
+        choice = re.search(r"(?:فلش|حافظه|گزینه)?\\s*(اول|اولی|۱|1|دوم|دومی|۲|2|سوم|سومی|۳|3)", command)
+        if choice and any(x in command for x in ("پخش", "فلش", "حافظه", "همون", "همان", "انتخاب")):
+            index = {"اول": 0, "اولی": 0, "۱": 0, "1": 0,
+                     "دوم": 1, "دومی": 1, "۲": 1, "2": 1,
+                     "سوم": 2, "سومی": 2, "۳": 2, "3": 2}[choice.group(1)]
+            sources = _PENDING_USB_SOURCES
+            _PENDING_USB_SOURCES = []
+            if index >= len(sources):
+                return "این شماره بین فلش‌های متصل نیست."
+            return _start_music(sources[index], command)
+
     if any(x in command for x in ("آهنگ بعدی", "بعدی رو پخش", "برو آهنگ بعد", "بعدی")):
         if _mpv(["playlist-next", "force"]) is None:
             return "پخش‌کننده موسیقی فعال نیست؛ اول بگو آهنگ پخش کن."
@@ -129,32 +209,55 @@ def _music(command: str) -> str | None:
         if _mpv(["set_property", "pause", False]) is None:
             return "پخش‌کننده موسیقی فعال نیست."
         return "ادامه می‌دم."
-    if any(x in command for x in ("آهنگ پخش کن", "آهنگ تصادفی پخش", "آهنگ شانسی پخش", "موسیقی پخش کن", "موزیک پخش کن", "آهنگ ها رو پخش", "آهنگهای پوشه", "موسیقی رو پخش")):
-        if _mpv(["get_property", "pause"]) is not None:
+
+    wants_usb = any(x in command for x in ("از فلش", "از usb", "از یو اس بی", "از حافظه", "فلش پخش", "فلش رو پخش"))
+    folder_match = re.search(r"از پوشه\\s+(.+?)\\s+(?:پخش کن|آهنگ پخش کن|موسیقی پخش کن)$", command)
+    explicit_play = any(x in command for x in (
+        "آهنگ پخش کن", "آهنگ تصادفی پخش", "آهنگ شانسی پخش", "موسیقی پخش کن",
+        "موزیک پخش کن", "آهنگ ها رو پخش", "آهنگهای پوشه", "موسیقی رو پخش",
+        "از فلش", "از usb", "از یو اس بی", "از حافظه", "از پوشه",
+    ))
+    if explicit_play:
+        if _mpv(["get_property", "pause"]) is not None and not (wants_usb or folder_match):
             _mpv(["set_property", "pause", False])
             return "پخش موسیقی ادامه پیدا کرد."
-        player = shutil_which("mpv")
-        if not player:
-            return "پخش‌کننده ام‌پی‌وی نصب نیست. دستور نصب: sudo apt install mpv"
-        if not MUSIC_DIR.is_dir():
-            return f"پوشه موسیقی پیدا نشد: {MUSIC_DIR}"
-        tracks = sorted(str(p) for p in MUSIC_DIR.rglob("*") if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS)
-        if not tracks:
-            return f"در پوشه {MUSIC_DIR} فایل موسیقی پیدا نکردم."
-        try:
-            MPV_SOCKET.unlink(missing_ok=True)
-            launch = [player, "--no-video", "--force-window=no", "--idle=yes",
-                      "--loop-playlist=inf", f"--input-ipc-server={MPV_SOCKET}"]
-            if any(x in command for x in ("تصادفی", "شانسی")):
-                launch.append("--shuffle")
-            subprocess.Popen(
-                [*launch, *tracks],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
-            return f"پخش موسیقی شروع شد؛ {len(tracks)} آهنگ در فهرست دارم."
-        except OSError as exc:
-            return f"اجرای پخش‌کننده ناموفق بود: {exc}"
+
+        target: Path | None = None
+        if folder_match:
+            requested = folder_match.group(1).strip().strip("\"'")
+            candidate = Path(requested).expanduser()
+            if candidate.is_dir():
+                target = candidate
+            else:
+                search_roots = [MUSIC_DIR, *_mounted_music_sources()]
+                matches = []
+                for root in search_roots:
+                    try:
+                        matches.extend(p for p in root.rglob("*") if p.is_dir() and p.name.casefold() == requested.casefold())
+                    except OSError:
+                        continue
+                if len(matches) == 1:
+                    target = matches[0]
+                elif len(matches) > 1:
+                    return f"چند پوشه با نام «{requested}» پیدا کردم؛ مسیر دقیقش رو بگو."
+                else:
+                    return f"پوشه «{requested}» رو پیدا نکردم."
+        elif wants_usb:
+            sources = _mounted_music_sources()
+            if not sources:
+                return "فلشِ متصل و قابل‌دسترسی پیدا نکردم. فلش رو وصل کن و چند لحظه صبر کن تا سوار بشه."
+            if len(sources) > 1:
+                _PENDING_USB_SOURCES = sources
+                names = "؛ ".join(f"فلش {i + 1}: {p.name or p}" for i, p in enumerate(sources[:3]))
+                return "بیش از یک حافظه متصل پیدا کردم: " + names + ". بگو فلش اول، دوم یا سوم."
+            target = sources[0]
+        else:
+            target = MUSIC_DIR
+
+        if target is None or not target.is_dir():
+            return f"پوشه موسیقی پیدا نشد: {target or MUSIC_DIR}"
+        return _start_music(target, command)
+
     if any(x in command for x in ("اسم آهنگ", "نام آهنگ", "چه آهنگی پخش")):
         result = _mpv(["get_property", "media-title"])
         return f"الان در حال پخش: {result.get('data')}" if result and result.get("data") else "فعلاً آهنگی در حال پخش نیست."
