@@ -10,7 +10,7 @@ TTS_MODEL_DIR="third_party/tiny-ava"
 
 echo "[1/7] Installing system dependencies..."
 sudo apt-get update
-sudo apt-get install -y build-essential curl git gzip alsa-utils pipewire-bin python3-venv
+sudo apt-get install -y build-essential curl git gzip alsa-utils pipewire-bin python3-venv mpv
 
 echo "[2/7] Checking Rust toolchain..."
 if ! command -v cargo >/dev/null 2>&1; then
