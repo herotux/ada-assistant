@@ -22,6 +22,19 @@ STATE_DIR.mkdir(parents=True, exist_ok=True)
 CAR_FILE = STATE_DIR / "car-simulator.json"
 NOTES_FILE = STATE_DIR / "notes.json"
 REMINDERS_FILE = STATE_DIR / "reminders.json"
+AGENDA_FILE = STATE_DIR / "agenda.json"
+
+# Optional private environment file; never commit account credentials.
+PRIVATE_ENV = HOME / ".config/ada/credentials.env"
+if PRIVATE_ENV.is_file():
+    try:
+        for raw in PRIVATE_ENV.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                os.environ.setdefault(key.strip(), value.strip().strip(chr(34) + chr(39)))
+    except OSError:
+        pass
 MPV_SOCKET = Path(os.environ.get("ADA_MPV_SOCKET", "/tmp/ada-mpv.sock"))
 MUSIC_DIR = Path(os.environ.get("ADA_MUSIC_DIR", HOME / "Music")).expanduser()
 AUDIO_EXTENSIONS = {".mp3", ".flac", ".wav", ".ogg", ".opus", ".m4a", ".aac", ".wma"}
@@ -130,9 +143,12 @@ def _music(command: str) -> str | None:
             return f"در پوشه {MUSIC_DIR} فایل موسیقی پیدا نکردم."
         try:
             MPV_SOCKET.unlink(missing_ok=True)
+            launch = [player, "--no-video", "--force-window=no", "--idle=yes",
+                      "--loop-playlist=inf", f"--input-ipc-server={MPV_SOCKET}"]
+            if any(x in command for x in ("تصادفی", "شانسی")):
+                launch.append("--shuffle")
             subprocess.Popen(
-                [player, "--no-video", "--force-window=no", "--idle=yes",
-                 "--loop-playlist=inf", f"--input-ipc-server={MPV_SOCKET}", *tracks],
+                [*launch, *tracks],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 start_new_session=True,
             )
@@ -295,6 +311,33 @@ def _reminder(command: str) -> str | None:
         return "یادآوری‌های فعال: " + "؛ ".join(x["text"] for x in items[:5])
     return None
 
+def _agenda(command: str) -> str | None:
+    match = re.match(r"^(?:قرار ثبت کن|یه قرار ثبت کن)\\s+(.+?)\\s+ساعت\\s+(\\d{1,2})[:٫](\\d{2})$", command)
+    if match:
+        title, hour, minute = match.group(1).strip(), int(match.group(2)), int(match.group(3))
+        if hour > 23 or minute > 59:
+            return "ساعت قرار معتبر نیست."
+        now = time.localtime()
+        due = time.mktime((now.tm_year, now.tm_mon, now.tm_mday, hour, minute, 0, now.tm_wday, now.tm_yday, now.tm_isdst))
+        if due <= time.time(): due += 86400
+        with _LOCK:
+            items = _read_json(AGENDA_FILE, [])
+            items.append({"title": title, "when": due})
+            _write_json(AGENDA_FILE, items[-300:])
+        return f"قرار «{title}» برای ساعت {hour:02d}:{minute:02d} ثبت شد."
+    if any(x in command for x in ("امروز چه برنامه", "برنامه امروز", "قرارهای امروز", "امروز چه قراری")):
+        now = time.localtime()
+        start = time.mktime((now.tm_year, now.tm_mon, now.tm_mday, 0, 0, 0, now.tm_wday, now.tm_yday, now.tm_isdst))
+        end = start + 86400
+        items = [x for x in _read_json(AGENDA_FILE, []) if start <= float(x.get("when", 0)) < end]
+        items.sort(key=lambda x: x["when"])
+        if not items:
+            return "برای امروز قراری ثبت نکردی."
+        return "برنامه امروز: " + "؛ ".join(
+            time.strftime("%H:%M", time.localtime(x["when"])) + " " + x["title"] for x in items[:8]
+        )
+    return None
+
 def start_background(respond: Callable[[str], None]) -> None:
     global _REMINDER_THREAD_STARTED, _RESPOND
     _RESPOND = respond
@@ -331,6 +374,8 @@ def handle(command: str, respond: Callable[[str], None] | None = None) -> str | 
     if result is not None: return result
     result = _reminder(command)
     if result is not None: return result
+    result = _agenda(command)
+    if result is not None: return result
     if any(x in command for x in ("ایمیل جدید", "ایمیل هام رو چک", "ایمیل ها رو بررسی", "ایمیل های من", "صندوق ایمیل")):
         if respond:
             threading.Thread(target=_email_check, args=(respond,), name="ada-email-check", daemon=True).start()
@@ -339,5 +384,5 @@ def handle(command: str, respond: Callable[[str], None] | None = None) -> str | 
     if any(x in command for x in ("راهنمای موسیقی", "راهنمای خودرو", "راهنمای یادداشت", "راهنمای دستیار شخصی")):
         return ("فرمان‌های جدید: آهنگ پخش کن، مکث کن، ادامه بده، آهنگ بعدی یا قبلی، صدا رو زیاد یا کم کن؛ "
                 "شیشه راننده رو پایین یا بالا بده، چراغ کابین رو روشن یا خاموش کن، وضعیت تجهیزات خودرو؛ "
-                "یادداشت کن ...؛ یادآوری کن ... در ۵ دقیقه؛ ایمیل جدید دارم؟")
+                "یادداشت کن ...؛ یادآوری کن ... در ۵ دقیقه؛ قرار ثبت کن ... ساعت ۱۸:۳۰؛ امروز چه برنامه‌ای دارم؛ ایمیل جدید دارم؟")
     return None
