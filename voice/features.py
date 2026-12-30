@@ -162,7 +162,7 @@ _PENDING_USB_SOURCES: list[Path] = []
 def _music(command: str) -> str | None:
     global _PENDING_USB_SOURCES
     if _PENDING_USB_SOURCES:
-        choice = re.search(r"(?:فلش|حافظه|گزینه)?\\s*(اول|اولی|۱|1|دوم|دومی|۲|2|سوم|سومی|۳|3)", command)
+        choice = re.search(r"(?:فلش|حافظه|گزینه)?\s*(اول|اولی|۱|1|دوم|دومی|۲|2|سوم|سومی|۳|3)", command)
         if choice and any(x in command for x in ("پخش", "فلش", "حافظه", "همون", "همان", "انتخاب")):
             index = {"اول": 0, "اولی": 0, "۱": 0, "1": 0,
                      "دوم": 1, "دومی": 1, "۲": 1, "2": 1,
@@ -211,7 +211,7 @@ def _music(command: str) -> str | None:
         return "ادامه می‌دم."
 
     wants_usb = any(x in command for x in ("از فلش", "از usb", "از یو اس بی", "از حافظه", "فلش پخش", "فلش رو پخش"))
-    folder_match = re.search(r"از پوشه\\s+(.+?)\\s+(?:پخش کن|آهنگ پخش کن|موسیقی پخش کن)$", command)
+    folder_match = re.search(r"از پوشه\s+(.+?)\s+(?:پخش کن|آهنگ پخش کن|موسیقی پخش کن)$", command)
     explicit_play = any(x in command for x in (
         "آهنگ پخش کن", "آهنگ تصادفی پخش", "آهنگ شانسی پخش", "موسیقی پخش کن",
         "موزیک پخش کن", "آهنگ ها رو پخش", "آهنگهای پوشه", "موسیقی رو پخش",
