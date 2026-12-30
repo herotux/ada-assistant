@@ -1,14 +1,45 @@
 #!/usr/bin/env python3
 """ADA always-listening, offline voice commands for Raspberry Pi OS."""
 from __future__ import annotations
-import array, json, math, os, re, shutil, signal, struct, subprocess, tempfile, time, wave, threading, sys
+import array, json, math, os, re, shutil, signal, struct, subprocess, tempfile, time, wave, threading, sys, queue
 import datetime, platform, random, socket, urllib.parse, urllib.request
 from pathlib import Path
 
 try:
-    from voice.tts_tiny_ava import speak as _tts_speak
+    from voice.tts_tiny_ava import speak as _tts_speak, warmup as _tts_warmup
 except ImportError:
     _tts_speak = None
+    _tts_warmup = None
+
+_TTS_QUEUE = queue.Queue()
+_TTS_WORKER_STARTED = False
+_TTS_WORKER_LOCK = threading.Lock()
+
+def _tts_worker() -> None:
+    # Load ONNX sessions before the first user request, without blocking ASR.
+    if _tts_warmup is not None:
+        try:
+            _tts_warmup()
+        except Exception as exc:
+            print(f"آدا: آماده‌سازی موتور گفتار ناموفق بود: {exc}", file=sys.stderr)
+    while True:
+        message = _TTS_QUEUE.get()
+        try:
+            if _tts_speak is not None:
+                _tts_speak(message)
+        except Exception as exc:
+            print(f"آدا: خطای پخش گفتار: {exc}", file=sys.stderr)
+        finally:
+            _TTS_QUEUE.task_done()
+
+def _start_tts_worker() -> None:
+    global _TTS_WORKER_STARTED
+    if _tts_speak is None:
+        return
+    with _TTS_WORKER_LOCK:
+        if not _TTS_WORKER_STARTED:
+            threading.Thread(target=_tts_worker, name="ada-tts", daemon=True).start()
+            _TTS_WORKER_STARTED = True
 
 ROOT = Path(__file__).resolve().parent
 
@@ -37,8 +68,10 @@ EXIT = {"خروج", "تمام", "پایان", "exit", "quit"}
 
 def _respond(message: str) -> None:
     print(message)
-    if _tts_speak is not None:
-        _tts_speak(message.removeprefix("آدا:").strip())
+    spoken = message.removeprefix("آدا:").strip()
+    if _tts_speak is not None and spoken:
+        _start_tts_worker()
+        _TTS_QUEUE.put(spoken)
 
 def normalize(value: str) -> str:
     value = value.strip().replace("ي", "ی").replace("ك", "ک").replace("\u200c", " ")
@@ -468,6 +501,7 @@ def live_main() -> int:
     )
     output_thread.start()
 
+    _start_tts_worker()
     print("آدا آماده است؛ در حالت انتظار است. اول بگو «دستیار» تا بیدار شود؛ برای توقف Ctrl+C.")
 
     try:
