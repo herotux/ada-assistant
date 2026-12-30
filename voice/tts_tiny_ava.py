@@ -275,7 +275,7 @@ class TinyAvaTTS:
             # Synthesize and play one sentence at a time. The listener can
             # start hearing the first sentence without waiting for the whole
             # response to be synthesized.
-            sentences = [s.strip() for s in re.split(r"(?<=[.!؟?…])\\s+|\\n+", text) if s.strip()]
+            sentences = [s.strip() for s in re.split(r"(?<=[.!؟?…])\s+|\n+", text) if s.strip()]
             if not sentences:
                 sentences = [text.strip()]
             played = False
