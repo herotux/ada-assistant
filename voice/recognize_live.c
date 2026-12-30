@@ -8,7 +8,7 @@
 
 #define CHUNK_SAMPLES 640u       /* 40 ms at 16 kHz, TinyASR live frame */
 #define PREROLL_FRAMES 5u        /* 200 ms to preserve the start of a word */
-#define STARTUP_SAMPLES 32000u  /* 2 seconds of audio retained for ASR startup */
+#define STARTUP_SAMPLES 12800u  /* 800 ms startup context; reduce first-word latency */
 #define START_RMS 0.0040f
 
 static void emit(const char *json) {
@@ -167,8 +167,8 @@ int main(int argc, char **argv) {
         if (rms < START_RMS) silence_blocks++;
         else silence_blocks = 0;
 
-        /* 15 x 40 ms = 600 ms of trailing silence. */
-        if (ended || silence_blocks >= 15) {
+        /* 10 x 40 ms = 400 ms of trailing silence for quicker turn dispatch. */
+        if (ended || silence_blocks >= 10) {
             finish_turn(&session);
             silence_blocks = 0;
         }
