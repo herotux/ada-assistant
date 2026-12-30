@@ -291,7 +291,7 @@ def _reminder(command: str) -> str | None:
             items.append({"text": message, "due": due, "done": False})
             _write_json(REMINDERS_FILE, items[-200:])
         return f"باشه، {minutes} دقیقه دیگه یادت می‌اندازم: {message}"
-    match = re.match(r"^یادآوری کن\s+(.+?)\s+ساعت\s+(\d{1,2})[:٫](\d{2})$", command)
+    match = re.match(r"^یادآوری کن\s+(.+?)\s+ساعت\s+(\d{1,2})[ :٫](\d{2})$", command)
     if match:
         message, hour, minute = match.group(1).strip(), int(match.group(2)), int(match.group(3))
         if hour > 23 or minute > 59:
@@ -312,7 +312,7 @@ def _reminder(command: str) -> str | None:
     return None
 
 def _agenda(command: str) -> str | None:
-    match = re.match(r"^(?:قرار ثبت کن|یه قرار ثبت کن)\s+(.+?)\s+ساعت\s+(\d{1,2})[:٫](\d{2})$", command)
+    match = re.match(r"^(?:قرار ثبت کن|یه قرار ثبت کن)\s+(.+?)\s+ساعت\s+(\d{1,2})[ :٫](\d{2})$", command)
     if match:
         title, hour, minute = match.group(1).strip(), int(match.group(2)), int(match.group(3))
         if hour > 23 or minute > 59:
