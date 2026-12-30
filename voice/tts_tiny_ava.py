@@ -246,6 +246,25 @@ class TinyAvaTTS:
             self._cache.popitem(last=False)
         return audio
 
+    def _play_audio(self, audio, player: str) -> bool:
+        if audio is None or not len(audio):
+            return False
+        _, _, _, np = self._sessions
+        pcm = np.clip(audio, -1.0, 1.0)
+        pcm = (pcm * 32767.0).astype("<i2").tobytes()
+        with tempfile.NamedTemporaryFile(prefix="ada-tts-", suffix=".wav", delete=False) as tmp:
+            path = Path(tmp.name)
+        try:
+            with wave.open(str(path), "wb") as wav:
+                wav.setnchannels(1); wav.setsampwidth(2); wav.setframerate(SAMPLE_RATE)
+                wav.writeframes(pcm)
+            subprocess.run([player, str(path)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=max(8, len(audio) / SAMPLE_RATE + 5), check=False)
+        finally:
+            path.unlink(missing_ok=True)
+        return True
+
     def speak(self, text: str) -> bool:
         if os.environ.get("ADA_TTS", "1").lower() in {"0", "false", "off", "no"}:
             return False
@@ -253,24 +272,18 @@ class TinyAvaTTS:
         if not player:
             return False
         try:
-            audio = self.synthesize(text)
-            if audio is None or not len(audio):
-                return False
-            _, _, _, np = self._sessions
-            pcm = np.clip(audio, -1.0, 1.0)
-            pcm = (pcm * 32767.0).astype("<i2").tobytes()
-            with tempfile.NamedTemporaryFile(prefix="ada-tts-", suffix=".wav", delete=False) as tmp:
-                path = Path(tmp.name)
-            try:
-                with wave.open(str(path), "wb") as wav:
-                    wav.setnchannels(1); wav.setsampwidth(2); wav.setframerate(SAMPLE_RATE)
-                    wav.writeframes(pcm)
-                subprocess.run([player, str(path)], stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                               timeout=max(8, len(audio) / SAMPLE_RATE + 5), check=False)
-            finally:
-                path.unlink(missing_ok=True)
-            return True
+            # Synthesize and play one sentence at a time. The listener can
+            # start hearing the first sentence without waiting for the whole
+            # response to be synthesized.
+            sentences = [s.strip() for s in re.split(r"(?<=[.!؟?…])\\s+|\\n+", text) if s.strip()]
+            if not sentences:
+                sentences = [text.strip()]
+            played = False
+            for sentence in sentences:
+                audio = self.synthesize(sentence)
+                if audio is not None and len(audio):
+                    played = self._play_audio(audio, player) or played
+            return played
         except Exception as exc:
             print(f"آدا: خطای موتور گفتار: {exc}", file=__import__("sys").stderr)
             return False
