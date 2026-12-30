@@ -282,10 +282,16 @@ def shutil_which(name: str):
 _ENGINE = None
 _ENGINE_LOCK = threading.Lock()
 
-def speak(text: str) -> bool:
+def _get_engine() -> TinyAvaTTS:
     global _ENGINE
     with _ENGINE_LOCK:
         if _ENGINE is None:
             _ENGINE = TinyAvaTTS()
-        engine = _ENGINE
-    return engine.speak(text)
+        return _ENGINE
+
+def warmup() -> None:
+    """Load ONNX models in the background before the first spoken response."""
+    _get_engine()._load()
+
+def speak(text: str) -> bool:
+    return _get_engine().speak(text)
