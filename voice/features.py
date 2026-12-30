@@ -129,7 +129,7 @@ def _music(command: str) -> str | None:
         if _mpv(["set_property", "pause", False]) is None:
             return "پخش‌کننده موسیقی فعال نیست."
         return "ادامه می‌دم."
-    if any(x in command for x in ("آهنگ پخش کن", "موسیقی پخش کن", "موزیک پخش کن", "آهنگ ها رو پخش", "آهنگهای پوشه", "موسیقی رو پخش")):
+    if any(x in command for x in ("آهنگ پخش کن", "آهنگ تصادفی پخش", "آهنگ شانسی پخش", "موسیقی پخش کن", "موزیک پخش کن", "آهنگ ها رو پخش", "آهنگهای پوشه", "موسیقی رو پخش")):
         if _mpv(["get_property", "pause"]) is not None:
             _mpv(["set_property", "pause", False])
             return "پخش موسیقی ادامه پیدا کرد."
@@ -268,17 +268,17 @@ def _email_check(respond: Callable[[str], None]) -> None:
             except Exception: pass
 
 def _notes(command: str) -> str | None:
-    match = re.match(r"^(?:یه )?(?:یادداشت|یادداشت جدید|یادداشت کن|ثبت یادداشت)(?: رو)?\s*(?:کن|بزن|ثبت کن)?\s*(.*)$", command)
-    if match and match.group(1).strip():
+    if any(x in command for x in ("آخرین یادداشت", "یادداشتم رو بخون", "یادداشت هام")):
+        notes = _read_json(NOTES_FILE, [])
+        return "آخرین یادداشتت: " + notes[-1]["text"] if notes else "هنوز یادداشتی ذخیره نکردی."
+    match = re.match(r"^(?:یه )?(?:یادداشت جدید|یادداشت کن|ثبت یادداشت|یادداشت)(?: رو)?\s*(?:کن|بزن|ثبت کن)?\s+(.+)$", command)
+    if match:
         note = match.group(1).strip()
         with _LOCK:
             notes = _read_json(NOTES_FILE, [])
             notes.append({"text": note, "created": time.time()})
             _write_json(NOTES_FILE, notes[-200:])
         return "یادداشت ذخیره شد."
-    if any(x in command for x in ("آخرین یادداشت", "یادداشتم رو بخون", "یادداشت هام")):
-        notes = _read_json(NOTES_FILE, [])
-        return "آخرین یادداشتت: " + notes[-1]["text"] if notes else "هنوز یادداشتی ذخیره نکردی."
     return None
 
 def _reminder(command: str) -> str | None:
@@ -312,7 +312,7 @@ def _reminder(command: str) -> str | None:
     return None
 
 def _agenda(command: str) -> str | None:
-    match = re.match(r"^(?:قرار ثبت کن|یه قرار ثبت کن)\\s+(.+?)\\s+ساعت\\s+(\\d{1,2})[:٫](\\d{2})$", command)
+    match = re.match(r"^(?:قرار ثبت کن|یه قرار ثبت کن)\s+(.+?)\s+ساعت\s+(\d{1,2})[:٫](\d{2})$", command)
     if match:
         title, hour, minute = match.group(1).strip(), int(match.group(2)), int(match.group(3))
         if hour > 23 or minute > 59:
@@ -366,6 +366,7 @@ def start_background(respond: Callable[[str], None]) -> None:
 def handle(command: str, respond: Callable[[str], None] | None = None) -> str | None:
     """Return a spoken response for a supported feature, or None if unhandled."""
     command = " ".join(command.strip().replace("ي", "ی").replace("ك", "ک").replace("\u200c", " ").split()).lower()
+    command = command.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
     result = _music(command)
     if result is not None: return result
     result = _car(command)
