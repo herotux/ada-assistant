@@ -1,6 +1,6 @@
 import unittest
 
-from voice.live_state import WakeAudioBuffer, capture_mode
+from voice.live_state import WakeAudioBuffer, capture_mode, classify_utterance
 
 
 class LiveCaptureModeTests(unittest.TestCase):
@@ -41,6 +41,29 @@ class LiveCaptureModeTests(unittest.TestCase):
         audio.remember_wake(b"wake")
         audio.clear()
         self.assertEqual(audio.combine_command(b"command"), b"command")
+
+
+
+class UtteranceClassificationTests(unittest.TestCase):
+    def test_wake_only_transcript(self):
+        self.assertEqual(classify_utterance("آدا", False), ("wake", ""))
+
+    def test_wake_plus_command_strips_only_leading_wake_word(self):
+        self.assertEqual(classify_utterance("آدا آهنگ پخش کن", False),
+                         ("wake", "آهنگ پخش کن"))
+
+    def test_detector_wake_with_empty_transcript(self):
+        self.assertEqual(classify_utterance("", True), ("wake", ""))
+
+    def test_detector_wake_with_transcript_without_wake_word(self):
+        self.assertEqual(classify_utterance("سلام", True), ("wake", "سلام"))
+
+    def test_regular_command(self):
+        self.assertEqual(classify_utterance("آهنگ پخش کن", False),
+                         ("command", "آهنگ پخش کن"))
+
+    def test_empty_non_wake_transcript_is_ignored(self):
+        self.assertEqual(classify_utterance("", False), ("empty", ""))
 
 
 if __name__ == "__main__":
