@@ -277,6 +277,8 @@ def identify_audio(samples: np.ndarray, sample_rate: int = 16000) -> dict[str, A
 
 def required_permission(command: str) -> str:
     text = " ".join(command.split())
+    if text in ("خروج", "تمام", "پایان", "exit", "quit"):
+        return "admin"
     if any(x in text for x in ("همه ایمیل", "ایمیل ها رو خوانده", "ایمیل‌ها رو خوانده", "علامت بزن")):
         return "email_mark_read"
     if "ایمیل" in text and any(x in text for x in ("درباره", "حاوی", "با عبارت", "جستجو", "جست‌وجو", "شامل")):
