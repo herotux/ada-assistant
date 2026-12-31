@@ -565,6 +565,16 @@ def push_to_talk_main() -> int:
         if not execute(text, profile.get("id")): return 0
 
 
+def _live_capture_mode(command_listening: bool, tts_active: bool,
+                      waiting_seconds: float, timeout: float) -> str:
+    """Select the capture path after a wake-only turn."""
+    if tts_active:
+        return "mute"
+    if command_listening and waiting_seconds < timeout:
+        return "command"
+    return "wake"
+
+
 def _word_texts(items) -> list[str]:
     if not isinstance(items, list):
         return []
@@ -573,7 +583,8 @@ def _word_texts(items) -> list[str]:
 
 def _live_output_loop(process, stop_event: threading.Event,
                       audio_buffer: deque, audio_lock: threading.Lock,
-                      wake_signal: threading.Event, asr_active: threading.Event) -> None:
+                      wake_signal: threading.Event, asr_active: threading.Event,
+                      command_listening: threading.Event) -> None:
     committed: list[str] = []
     partial: list[str] = []
     last_width = 0
@@ -592,6 +603,10 @@ def _live_output_loop(process, stop_event: threading.Event,
         is_wake = match is not None or wake_signal.is_set()
         if not command and not is_wake:
             return
+        if not is_wake:
+            # A command turn consumes the one-shot post-wake listening window,
+            # even when speaker verification rejects the utterance.
+            command_listening.clear()
         if not is_wake and time.monotonic() > wake_deadline:
             return
         wake_signal.clear()
@@ -633,6 +648,9 @@ def _live_output_loop(process, stop_event: threading.Event,
                 any(word in command for word in ("شنو", "می شنوی", "می شنو", "می شنوم"))
             )
             if not command or command in ("سلام", "بیداری") or hearing_check:
+                # Keep streaming into ASR after the acknowledgement. The main
+                # capture loop will resume microphone audio once TTS is done.
+                command_listening.set()
                 _play_wake_chime(profile.get("name", ""))
                 return
         else:
@@ -747,10 +765,14 @@ def live_main() -> int:
     audio_lock = threading.Lock()
     wake_signal = threading.Event()
     asr_active = threading.Event()
+    command_listening = threading.Event()
+    command_wait_started = None
+    command_timeout = max(3.0, float(os.environ.get("ADA_WAKE_TIMEOUT", "12")))
     preroll = deque(maxlen=40)  # 1.6 seconds; preserve the wake word and first command syllables
     output_thread = threading.Thread(
         target=_live_output_loop,
-        args=(recognizer, stop_event, audio_buffer, audio_lock, wake_signal, asr_active), daemon=True
+        args=(recognizer, stop_event, audio_buffer, audio_lock, wake_signal, asr_active,
+              command_listening), daemon=True
     )
     output_thread.start()
 
@@ -767,9 +789,28 @@ def live_main() -> int:
             # Idle mode runs only the lightweight local wake detector. TinyASR
             # receives silence until the wake word is found, then gets the
             # buffered pre-roll plus live audio for this single interaction.
-            if _TTS_ACTIVE.is_set():
+            mode = _live_capture_mode(
+                command_listening.is_set(), _TTS_ACTIVE.is_set(),
+                0.0 if command_wait_started is None else time.monotonic() - command_wait_started,
+                command_timeout,
+            )
+            if mode == "mute":
+                # Do not let ADA's own voice enter ASR or speaker verification.
+                command_wait_started = None
                 recognizer.stdin.write(bytes(frame_bytes))
                 continue
+
+            if mode == "command":
+                if command_wait_started is None:
+                    command_wait_started = time.monotonic()
+                with audio_lock:
+                    audio_buffer.append(audio)
+                recognizer.stdin.write(audio)
+                continue
+
+            if command_listening.is_set():
+                command_listening.clear()
+            command_wait_started = None
 
             if not asr_active.is_set():
                 preroll.append(audio)
