@@ -44,7 +44,33 @@ def _features(audio: np.ndarray) -> np.ndarray:
     return np.asarray(rows, dtype=np.float32)
 
 
-def record_template(seconds: int = 5) -> Path:
+def _utterance_features(audio: np.ndarray) -> list[np.ndarray]:
+    audio = np.asarray(audio, dtype=np.float32).reshape(-1)
+    active = []
+    segments = []
+    silence = 0
+    for start in range(0, max(0, audio.size - FRAME + 1), HOP):
+        frame = audio[start:start + FRAME]
+        voiced = float(np.sqrt(np.mean(frame * frame))) >= 0.003
+        if voiced:
+            active.append(frame)
+            silence = 0
+        elif active:
+            silence += 1
+            if silence >= 8:
+                segment = np.concatenate(active)
+                feat = _features(segment)
+                if feat.shape[0] >= 8:
+                    segments.append(feat)
+                active, silence = [], 0
+    if active:
+        feat = _features(np.concatenate(active))
+        if feat.shape[0] >= 8:
+            segments.append(feat)
+    return segments
+
+
+def record_template(seconds: int = 5):
     if not 3 <= seconds <= 15:
         raise ValueError("مدت ضبط باید بین ۳ تا ۱۵ ثانیه باشد.")
     TEMPLATE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
