@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -158,7 +159,7 @@ def enroll_sample(profile_id: str, seconds: int = 6) -> Path:
     try:
         time.sleep(seconds)
         if process.poll() is None:
-            process.send_signal(subprocess.signal.SIGINT)
+            process.send_signal(signal.SIGINT)
         _, error = process.communicate(timeout=5)
     except subprocess.TimeoutExpired:
         process.kill()
