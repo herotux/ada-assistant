@@ -612,7 +612,7 @@ def _live_output_loop(process, stop_event: threading.Event,
             chunks = []
             for offset in range(0, samples.size - frame + 1, frame):
                 part = samples[offset:offset + frame]
-                if float(np.sqrt(np.mean(part * part))) >= 0.004:
+                if float(np.sqrt(np.mean(part * part))) >= 0.0015:
                     chunks.append(part)
             if not chunks:
                 return
