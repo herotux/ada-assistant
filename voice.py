@@ -22,6 +22,7 @@ except ImportError:
 
 from collections import deque
 
+from voice.live_state import WakeAudioBuffer as _WakeAudioBuffer
 from voice.live_state import capture_mode as _live_capture_mode
 
 try:
@@ -582,6 +583,7 @@ def _live_output_loop(process, stop_event: threading.Event,
     last_width = 0
     last_preview = ""
     wake_announced = False
+    pending_wake_audio = _WakeAudioBuffer()
 
     def dispatch_recognized(text: str) -> None:
         command = normalize(text)
@@ -601,14 +603,36 @@ def _live_output_loop(process, stop_event: threading.Event,
             command_listening.clear()
         wake_signal.clear()
 
-        # Identify every utterance independently. Unknown, weak, ambiguous,
-        # or unavailable recognition is always discarded silently.
-        if _identity is None:
-            return
         with audio_lock:
             captured = b"".join(audio_buffer)
             audio_buffer.clear()
         if not captured:
+            return
+
+        if is_wake:
+            if match:
+                command = command[match.end():].strip()
+            hearing_check = (
+                "صدای من" in command and
+                any(word in command for word in ("شنو", "می شنوی", "می شنو", "می شنوم"))
+            )
+            if not command or command in ("سلام", "بیداری") or hearing_check:
+                # A wake word alone is too short for reliable speaker
+                # verification. Keep its audio and verify the next command
+                # together with it; never execute that command before a match.
+                pending_wake_audio.remember_wake(captured)
+                command_listening.set()
+                _play_wake_chime()
+                return
+        else:
+            # Include the wake phrase so the speaker model gets enough speech
+            # even when the user says only "ADA" before the command.
+            captured = pending_wake_audio.combine_command(captured)
+
+        # Identify every command before execution. Unknown, weak, ambiguous,
+        # or unavailable recognition is always discarded silently.
+        if _identity is None:
+            pending_wake_audio.clear()
             return
         try:
             import numpy as np
@@ -629,19 +653,6 @@ def _live_output_loop(process, stop_event: threading.Event,
         if profile is None:
             return
 
-        if is_wake:
-            if match:
-                command = command[match.end():].strip()
-            hearing_check = (
-                "صدای من" in command and
-                any(word in command for word in ("شنو", "می شنوی", "می شنو", "می شنوم"))
-            )
-            if not command or command in ("سلام", "بیداری") or hearing_check:
-                # Keep streaming into ASR after the acknowledgement. The main
-                # capture loop will resume microphone audio once TTS is done.
-                command_listening.set()
-                _play_wake_chime(profile.get("name", ""))
-                return
         if not execute(command, profile.get("id")):
             stop_event.set()
 
