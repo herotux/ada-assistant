@@ -428,9 +428,14 @@ def execute(text: str) -> bool:
     command = normalize(text)
     print(f"آدا شنید: {text or 'صدای قابل تشخیص نبود'}")
     if command in EXIT:
+        # Stop the independent MPV process before shutting down the assistant.
+        if _features is not None:
+            try:
+                _features.stop_music()
+            except Exception as exc:
+                print(f"آدا: توقف موسیقی ناموفق بود: {exc}", file=sys.stderr)
         _respond("آدا: خداحافظ.")
         return False
-
     if _features is not None:
         feature_response = _features.handle(command, respond=_respond)
         if feature_response:
@@ -547,7 +552,7 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
 
         # "دستیار" is the wake word. Accept it anywhere in the utterance
         # because streaming ASR may prepend a short filler/noise token.
-        match = re.search(r"(?:^|\\s)(دستیار)(?=\\s|$)", command)
+        match = re.search(r"(?:^|\s)(دستیار)(?=\s|$)", command)
         if match:
             command = command[match.end():].strip()
             if not command:
