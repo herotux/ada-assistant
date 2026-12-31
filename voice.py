@@ -589,9 +589,10 @@ def _live_output_loop(process, stop_event: threading.Event,
             return
 
         match = re.search(r"(?:^|\s)(آدا|آداب)(?=\s|$)", command)
-        is_wake = match is not None
+        is_wake = match is not None or wake_signal.is_set()
         if not is_wake and time.monotonic() > wake_deadline:
             return
+        wake_signal.clear()
 
         # Identify every utterance independently. Unknown, weak, ambiguous,
         # or unavailable recognition is always discarded silently.
