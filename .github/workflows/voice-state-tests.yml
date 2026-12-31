@@ -1,0 +1,22 @@
+name: Voice state tests
+
+on:
+  push:
+    branches:
+      - feature/raspberry-pi-voice
+  pull_request:
+    branches:
+      - feature/raspberry-pi-voice
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile Python sources
+        run: python -m compileall -q voice.py voice tests
+      - name: Run live capture state tests
+        run: python -m unittest discover -s tests -v
