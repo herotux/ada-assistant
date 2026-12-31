@@ -15,6 +15,11 @@ try:
 except ImportError:
     _identity = None
 
+try:
+    from voice import wakeword as _wakeword
+except ImportError:
+    _wakeword = None
+
 from collections import deque
 
 try:
@@ -567,7 +572,8 @@ def _word_texts(items) -> list[str]:
             for item in items if isinstance(item, dict) and item.get("text")]
 
 def _live_output_loop(process, stop_event: threading.Event,
-                      audio_buffer: deque, audio_lock: threading.Lock) -> None:
+                      audio_buffer: deque, audio_lock: threading.Lock,
+                      wake_signal: threading.Event, asr_active: threading.Event) -> None:
     committed: list[str] = []
     partial: list[str] = []
     last_width = 0
@@ -616,7 +622,8 @@ def _live_output_loop(process, stop_event: threading.Event,
             return
 
         if is_wake:
-            command = command[match.end():].strip()
+            if match:
+                command = command[match.end():].strip()
             wake_deadline = time.monotonic() + wake_timeout
             if not command or command in ("سلام", "بیداری", "صدای منو می شنوی", "صدای من رو می شنوی"):
                 _play_wake_chime(profile.get("name", ""))
@@ -647,6 +654,7 @@ def _live_output_loop(process, stop_event: threading.Event,
                 dispatch_recognized(text)
             committed, partial, last_width, last_preview = [], [], 0, ""
             wake_announced = False
+            asr_active.clear()
             continue
 
         events = payload if isinstance(payload, list) else [payload]
@@ -671,6 +679,7 @@ def _live_output_loop(process, stop_event: threading.Event,
         text = " ".join(committed + partial).strip()
         if text:
             dispatch_recognized(text)
+    asr_active.clear()
 
 def live_main() -> int:
     missing = [str(p) for p in (MODEL, VAD, LIVE_RECOGNIZER) if not p.exists()]
@@ -690,6 +699,17 @@ def live_main() -> int:
                 print("ساخت پروفایل: .venv/bin/python voice/identity.py add \"نام\" --permissions general")
         except Exception as exc:
             print(f"آدا: خواندن پروفایل‌ها ناموفق بود: {type(exc).__name__}")
+
+    if _wakeword is None:
+        print("آدا: ماژول تشخیص بیدارباش در دسترس نیست؛ اجرا متوقف شد.")
+        return 2
+    try:
+        wake_detector = _wakeword.WakeWordDetector()
+    except Exception as exc:
+        print("آدا: هنوز نمونهٔ بیدارباش ثبت نشده یا قابل خواندن نیست.")
+        print("برای ثبت: .venv/bin/python voice/wakeword.py enroll --seconds 7")
+        print(f"جزئیات: {exc}")
+        return 2
 
     recorder_path = shutil.which("pw-record")
     if not recorder_path:
@@ -716,16 +736,19 @@ def live_main() -> int:
         return 2
 
     stop_event = threading.Event()
-    audio_buffer = deque(maxlen=200)  # 8 seconds of 16 kHz float32 audio
+    audio_buffer = deque(maxlen=200)  # Up to 8 seconds for speaker verification
     audio_lock = threading.Lock()
+    wake_signal = threading.Event()
+    asr_active = threading.Event()
+    preroll = deque(maxlen=40)  # 1.6 seconds; preserve the wake word and first command syllables
     output_thread = threading.Thread(
         target=_live_output_loop,
-        args=(recognizer, stop_event, audio_buffer, audio_lock), daemon=True
+        args=(recognizer, stop_event, audio_buffer, audio_lock, wake_signal, asr_active), daemon=True
     )
     output_thread.start()
 
     _start_tts_worker()
-    print("آدا آماده است؛ در حالت انتظار است. اول بگو «آدا» تا بیدار شود؛ برای توقف Ctrl+C.")
+    print("آدا آماده است؛ شنوندهٔ سبکِ «آدا» فعال است. برای توقف Ctrl+C.")
 
     try:
         assert recorder.stdout is not None and recognizer.stdin is not None
@@ -734,14 +757,31 @@ def live_main() -> int:
             audio = recorder.stdout.read(frame_bytes)
             if not audio:
                 break
-            # Keep microphone history for speaker embeddings; never include
-            # ADA's own TTS playback in a profile decision.
+            # Idle mode runs only the lightweight local wake detector. TinyASR
+            # receives silence until the wake word is found, then gets the
+            # buffered pre-roll plus live audio for this single interaction.
             if _TTS_ACTIVE.is_set():
                 recognizer.stdin.write(bytes(frame_bytes))
-            else:
-                with audio_lock:
-                    audio_buffer.append(audio)
-                recognizer.stdin.write(audio)
+                continue
+
+            if not asr_active.is_set():
+                preroll.append(audio)
+                if wake_detector.process(audio):
+                    wake_signal.set()
+                    asr_active.set()
+                    buffered = list(preroll)
+                    with audio_lock:
+                        audio_buffer.clear()
+                        audio_buffer.extend(buffered)
+                    for prior_frame in buffered:
+                        recognizer.stdin.write(prior_frame)
+                else:
+                    recognizer.stdin.write(bytes(frame_bytes))
+                continue
+
+            with audio_lock:
+                audio_buffer.append(audio)
+            recognizer.stdin.write(audio)
     except KeyboardInterrupt:
         print("\nآدا: در حال توقف...")
     except (BrokenPipeError, OSError) as exc:
