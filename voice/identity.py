@@ -287,7 +287,7 @@ def required_permission(command: str) -> str:
         return "email_read"
     if any(x in text for x in ("آهنگ", "موسیقی", "پلی لیست", "پلی‌لیست", "پخش کن", "مکث", "ادامه بده", "آهنگ بعدی", "آهنگ قبلی", "صدا رو زیاد", "صدا رو کم")):
         return "music"
-    if any(x in text for x in ("شیشه", "چراغ کابین", "چراغ داخل", "رله", "برق تجهیزات")):
+    if any(x in text for x in ("شیشه", "چراغ کابین", "چراغ داخل", "رله", "برق تجهیزات", "خودرو")):
         return "vehicle"
     if any(x in text for x in ("ترمینال", "خط فرمان")):
         return "terminal"
