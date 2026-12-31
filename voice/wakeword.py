@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import signal
 import subprocess
 import time
 import wave
@@ -83,7 +84,7 @@ def record_template(seconds: int = 5):
     try:
         time.sleep(seconds)
         if proc.poll() is None:
-            proc.terminate()
+            proc.send_signal(signal.SIGINT)
         _, error = proc.communicate(timeout=5)
     except subprocess.TimeoutExpired:
         proc.kill()
@@ -97,8 +98,8 @@ def record_template(seconds: int = 5):
         if f.getnchannels() != 1 or f.getsampwidth() != 2 or f.getframerate() != RATE:
             raise RuntimeError("قالب WAV ضبط‌شده معتبر نیست.")
         samples = np.frombuffer(f.readframes(f.getnframes()), dtype="<i2").astype(np.float32) / 32768.0
-    features = _features(samples)
-    if features.shape[0] < 8:
+    features = _utterance_features(samples)
+    if not features:
         target.unlink(missing_ok=True)
         raise RuntimeError("گفتار کافی ضبط نشد؛ نزدیک‌تر به میکروفن و واضح‌تر تکرار کن.")
     target.chmod(0o600)
@@ -110,7 +111,7 @@ class WakeWordDetector:
     """Sliding spectral-template matcher; no ASR or network calls while idle."""
     def __init__(self, threshold: float | None = None):
         self.threshold = float(threshold if threshold is not None else
-                               os.environ.get("ADA_WAKE_THRESHOLD", "0.88"))
+                               os.environ.get("ADA_WAKE_THRESHOLD", "0.86"))
         self.templates: list[np.ndarray] = []
         TEMPLATE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
         for path in sorted(TEMPLATE_DIR.glob("*.wav")):
@@ -119,9 +120,8 @@ class WakeWordDetector:
                     if f.getnchannels() != 1 or f.getsampwidth() != 2 or f.getframerate() != RATE:
                         continue
                     audio = np.frombuffer(f.readframes(f.getnframes()), dtype="<i2").astype(np.float32) / 32768.0
-                features = _features(audio)
-                if features.shape[0] >= 8:
-                    self.templates.append(features)
+                features = _utterance_features(audio)
+                self.templates.extend(features)
             except (OSError, wave.Error):
                 continue
         if not self.templates:
