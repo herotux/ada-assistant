@@ -20,11 +20,11 @@ environment and downloads the 3D-Speaker ERes2Net ONNX embedding model into
 ## Create and enroll the owner profile
 
 ```bash
-python3 voice/identity.py add "حمید" --permissions general,music,system_status,notes,reminders,email_read,email_search
-python3 voice/identity.py list
-python3 voice/identity.py enroll PROFILE_ID --seconds 7
-python3 voice/identity.py enroll PROFILE_ID --seconds 7
-python3 voice/identity.py enroll PROFILE_ID --seconds 7
+.venv/bin/python voice/identity.py add "حمید" --permissions general,music,system_status,notes,reminders,email_read,email_search
+.venv/bin/python voice/identity.py list
+.venv/bin/python voice/identity.py enroll PROFILE_ID --seconds 7
+.venv/bin/python voice/identity.py enroll PROFILE_ID --seconds 7
+.venv/bin/python voice/identity.py enroll PROFILE_ID --seconds 7
 ```
 
 Replace `PROFILE_ID` with the ID printed by `add`. Enrollment records a clean
@@ -36,7 +36,7 @@ earlier profile-storage prototype must be enrolled again to generate embeddings.
 When a sufficiently long utterance containing «آدا» matches an enrolled profile,
 ADA greets the person by their profile name, e.g. «سلام حمید، ...». Very short
 one-word wake utterances may not contain enough speech for speaker embeddings;
-for initial testing, say «آدا، بیداری؟» or «آدا، سلام» rather than only «آدا».
+for initial testing, say «آدا، صدای منو می‌شنوی؟» rather than only «آدا».
 Each follow-up utterance is independently checked again. If no profile matches,
 the score is weak, two profiles are too close, the model is missing, or inference
 fails, ADA silently discards the utterance. No partial transcript is printed.
@@ -44,12 +44,12 @@ fails, ADA silently discards the utterance. No partial transcript is printed.
 ## Manage profiles and permissions
 
 ```bash
-python3 voice/identity.py add "سمیرا" --permissions general,music
-python3 voice/identity.py grant PROFILE_ID reminders
-python3 voice/identity.py grant PROFILE_ID vehicle
-python3 voice/identity.py revoke PROFILE_ID email_read
-python3 voice/identity.py list
-python3 voice/identity.py remove PROFILE_ID
+.venv/bin/python voice/identity.py add "سمیرا" --permissions general,music
+.venv/bin/python voice/identity.py grant PROFILE_ID reminders
+.venv/bin/python voice/identity.py grant PROFILE_ID vehicle
+.venv/bin/python voice/identity.py revoke PROFILE_ID email_read
+.venv/bin/python voice/identity.py list
+.venv/bin/python voice/identity.py remove PROFILE_ID
 ```
 
 Supported permission identifiers:
@@ -64,7 +64,7 @@ Supported permission identifiers:
 - `email_mark_read`: mark email as read (still requires the existing spoken confirmation)
 - `vehicle`: simulated vehicle controls
 - `terminal`: open a local terminal
-- `admin`: reserved for future owner-only administration
+- `admin`: assistant shutdown and future owner-only administration
 
 A command is silently ignored if the identified profile lacks the required
 permission. Permission names are checked by ADA before dispatching a command.
