@@ -1,6 +1,6 @@
 import unittest
 
-from voice.live_state import capture_mode
+from voice.live_state import WakeAudioBuffer, capture_mode
 
 
 class LiveCaptureModeTests(unittest.TestCase):
@@ -16,6 +16,31 @@ class LiveCaptureModeTests(unittest.TestCase):
 
     def test_idle_state_uses_wake_detection(self):
         self.assertEqual(capture_mode(False, False, 0.0, 12.0), "wake")
+
+
+    def test_wake_audio_is_combined_with_following_command_for_verification(self):
+        audio = WakeAudioBuffer()
+        audio.remember_wake(b"wake-audio")
+        self.assertEqual(audio.combine_command(b"command-audio"),
+                         b"wake-audiocommand-audio")
+
+    def test_wake_audio_is_consumed_only_once(self):
+        audio = WakeAudioBuffer()
+        audio.remember_wake(b"wake")
+        self.assertEqual(audio.combine_command(b"one"), b"wakeone")
+        self.assertEqual(audio.combine_command(b"two"), b"two")
+
+    def test_new_wake_replaces_stale_pending_audio(self):
+        audio = WakeAudioBuffer()
+        audio.remember_wake(b"old")
+        audio.remember_wake(b"new")
+        self.assertEqual(audio.combine_command(b"command"), b"newcommand")
+
+    def test_clear_discards_pending_wake_audio(self):
+        audio = WakeAudioBuffer()
+        audio.remember_wake(b"wake")
+        audio.clear()
+        self.assertEqual(audio.combine_command(b"command"), b"command")
 
 
 if __name__ == "__main__":
