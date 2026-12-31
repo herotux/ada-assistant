@@ -13,3 +13,21 @@ def capture_mode(command_listening: bool, tts_active: bool,
     if command_listening and waiting_seconds < timeout:
         return "command"
     return "wake"
+
+
+class WakeAudioBuffer:
+    """Retain a wake-only utterance until the following command can be verified."""
+
+    def __init__(self) -> None:
+        self._wake_audio = b""
+
+    def remember_wake(self, audio: bytes) -> None:
+        self._wake_audio = bytes(audio)
+
+    def combine_command(self, audio: bytes) -> bytes:
+        combined = self._wake_audio + bytes(audio)
+        self._wake_audio = b""
+        return combined
+
+    def clear(self) -> None:
+        self._wake_audio = b""
