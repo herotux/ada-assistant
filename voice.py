@@ -22,6 +22,8 @@ except ImportError:
 
 from collections import deque
 
+from voice.live_state import capture_mode as _live_capture_mode
+
 try:
     from voice.tts_tiny_ava import speak as _tts_speak, warmup as _tts_warmup
 except ImportError:
@@ -563,16 +565,6 @@ def push_to_talk_main() -> int:
         if profile is None:
             continue
         if not execute(text, profile.get("id")): return 0
-
-
-def _live_capture_mode(command_listening: bool, tts_active: bool,
-                      waiting_seconds: float, timeout: float) -> str:
-    """Select the capture path after a wake-only turn."""
-    if tts_active:
-        return "mute"
-    if command_listening and waiting_seconds < timeout:
-        return "command"
-    return "wake"
 
 
 def _word_texts(items) -> list[str]:
