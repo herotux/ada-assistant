@@ -108,10 +108,11 @@ def record_template(seconds: int = 5):
 
 
 class WakeWordDetector:
-    """Sliding spectral-template matcher; no ASR or network calls while idle."""
+    """Streaming detector that compares isolated recent speech segments."""
     def __init__(self, threshold: float | None = None):
         self.threshold = float(threshold if threshold is not None else
-                               os.environ.get("ADA_WAKE_THRESHOLD", "0.86"))
+                               os.environ.get("ADA_WAKE_THRESHOLD", "0.80"))
+        self.debug = os.environ.get("ADA_WAKE_DEBUG", "0") == "1"
         self.templates: list[np.ndarray] = []
         TEMPLATE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
         for path in sorted(TEMPLATE_DIR.glob("*.wav")):
@@ -120,19 +121,17 @@ class WakeWordDetector:
                     if f.getnchannels() != 1 or f.getsampwidth() != 2 or f.getframerate() != RATE:
                         continue
                     audio = np.frombuffer(f.readframes(f.getnframes()), dtype="<i2").astype(np.float32) / 32768.0
-                features = _utterance_features(audio)
-                self.templates.extend(features)
+                self.templates.extend(_utterance_features(audio))
             except (OSError, wave.Error):
                 continue
         if not self.templates:
             raise RuntimeError("نمونهٔ بیدارباش ثبت نشده؛ دستور ثبت نمونه را اجرا کن.")
-        self.history = deque(maxlen=max(90, max(t.shape[0] for t in self.templates) + 20))
+        self.audio_history = deque(maxlen=45)  # 1.8 seconds at 40 ms per input frame
         self.cooldown_until = 0.0
+        self.last_debug_at = 0.0
 
     @staticmethod
     def _score(candidate: np.ndarray, template: np.ndarray) -> float:
-        # Resample candidate frames to the template's time axis and compare
-        # normalized spectral trajectories. Several lengths are tested by caller.
         positions = np.linspace(0, candidate.shape[0] - 1, template.shape[0])
         lo = np.floor(positions).astype(int)
         hi = np.minimum(lo + 1, candidate.shape[0] - 1)
@@ -146,23 +145,38 @@ class WakeWordDetector:
         if time.monotonic() < self.cooldown_until:
             return False
         audio = np.frombuffer(pcm_f32, dtype="<f4")
-        feats = _features(audio)
-        if feats.size == 0:
+        if audio.size == 0:
             return False
-        self.history.extend(feats)
-        history = np.asarray(self.history, dtype=np.float32)
+        self.audio_history.append(audio.copy())
+
+        # Re-segment the short raw-audio window on every call. This prevents
+        # unrelated earlier speech from contaminating the end of the match.
+        recent_audio = np.concatenate(tuple(self.audio_history))
+        segments = _utterance_features(recent_audio)
+        if not segments:
+            return False
+        candidate = segments[-1]
+        if candidate.shape[0] < 8:
+            return False
+
         best = -1.0
         for template in self.templates:
-            length = template.shape[0]
-            for scale in (0.78, 0.90, 1.0, 1.12, 1.25):
-                count = max(8, int(round(length * scale)))
-                if history.shape[0] < count:
+            for scale in (0.72, 0.84, 0.94, 1.0, 1.08, 1.18, 1.32):
+                count = max(8, int(round(template.shape[0] * scale)))
+                if abs(candidate.shape[0] - count) > max(3, int(count * 0.22)):
                     continue
-                candidate = history[-count:]
                 best = max(best, self._score(candidate, template))
+
+        now = time.monotonic()
+        if self.debug and now - self.last_debug_at >= 1.0:
+            print(f"ADA wake debug: frames={candidate.shape[0]} score={best:.3f} threshold={self.threshold:.3f}",
+                  file=sys.stderr, flush=True)
+            self.last_debug_at = now
         if best >= self.threshold:
-            self.cooldown_until = time.monotonic() + 1.5
-            self.history.clear()
+            if self.debug:
+                print(f"ADA wake detected: score={best:.3f}", file=sys.stderr, flush=True)
+            self.cooldown_until = now + 1.5
+            self.audio_history.clear()
             return True
         return False
 
