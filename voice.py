@@ -19,6 +19,8 @@ except ImportError:
 _TTS_QUEUE = queue.Queue()
 _TTS_WORKER_STARTED = False
 _TTS_WORKER_LOCK = threading.Lock()
+_TTS_ACTIVE = threading.Event()
+_TTS_QUEUE_LOCK = threading.Lock()
 
 def _tts_worker() -> None:
     # Load ONNX sessions before the first user request, without blocking ASR.
@@ -36,6 +38,13 @@ def _tts_worker() -> None:
             print(f"آدا: خطای پخش گفتار: {exc}", file=sys.stderr)
         finally:
             _TTS_QUEUE.task_done()
+            # Keep the microphone muted through the playback tail so the
+            # recognizer cannot transcribe ADA's own voice or room echo.
+            if _TTS_QUEUE.empty():
+                time.sleep(max(0.25, float(os.environ.get("ADA_TTS_MIC_GUARD", "0.45"))))
+                with _TTS_QUEUE_LOCK:
+                    if _TTS_QUEUE.empty():
+                        _TTS_ACTIVE.clear()
 
 def _start_tts_worker() -> None:
     global _TTS_WORKER_STARTED
@@ -76,7 +85,10 @@ def _respond(message: str) -> None:
     spoken = message.removeprefix("آدا:").strip()
     if _tts_speak is not None and spoken:
         _start_tts_worker()
-        _TTS_QUEUE.put(spoken)
+        # Mute ASR before the queued response can reach the speaker.
+        with _TTS_QUEUE_LOCK:
+            _TTS_ACTIVE.set()
+            _TTS_QUEUE.put(spoken)
 
 def normalize(value: str) -> str:
     value = value.strip().replace("ي", "ی").replace("ك", "ک").replace("\u200c", " ")
@@ -522,7 +534,12 @@ def live_main() -> int:
             audio = recorder.stdout.read(frame_bytes)
             if not audio:
                 break
-            recognizer.stdin.write(audio)
+            # Feed silence while ADA is speaking. This prevents speaker
+            # playback and acoustic echo from becoming new ASR turns.
+            if _TTS_ACTIVE.is_set():
+                recognizer.stdin.write(bytes(frame_bytes))
+            else:
+                recognizer.stdin.write(audio)
     except KeyboardInterrupt:
         print("\nآدا: در حال توقف...")
     except (BrokenPipeError, OSError) as exc:
