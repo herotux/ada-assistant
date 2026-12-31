@@ -536,24 +536,25 @@ def push_to_talk_main() -> int:
         try: input("\n[Enter] شروع ضبط...")
         except (EOFError, KeyboardInterrupt):
             print("\nآدا: خداحافظ."); return 0
+        profile = None
         with tempfile.TemporaryDirectory(prefix="ada-record-") as temp:
             wav_path = Path(temp) / "command.wav"
             if not record_audio(wav_path): continue
-            try: text = transcribe(wav_path)
+            try:
+                text = transcribe(wav_path)
             except (subprocess.CalledProcessError, ValueError, OSError) as exc:
                 print(f"آدا: خطا در تشخیص گفتار: {exc}"); continue
-        profile = None
-        if _identity is not None:
-            try:
-                with wave.open(str(wav_path), "rb") as source:
-                    rate = source.getframerate()
-                    samples = array.array("h", source.readframes(source.getnframes()))
-                if sys.byteorder != "little":
-                    samples.byteswap()
-                import numpy as np
-                profile = _identity.identify_audio(np.asarray(samples, dtype=np.float32) / 32768.0, rate)
-            except Exception:
-                profile = None
+            if _identity is not None:
+                try:
+                    with wave.open(str(wav_path), "rb") as source:
+                        rate = source.getframerate()
+                        samples = array.array("h", source.readframes(source.getnframes()))
+                    if sys.byteorder != "little":
+                        samples.byteswap()
+                    import numpy as np
+                    profile = _identity.identify_audio(np.asarray(samples, dtype=np.float32) / 32768.0, rate)
+                except Exception:
+                    profile = None
         if profile is None:
             continue
         if not execute(text, profile.get("id")): return 0
