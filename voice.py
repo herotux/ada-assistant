@@ -11,6 +11,13 @@ except ImportError:
     _features = None
 
 try:
+    from voice import identity as _identity
+except ImportError:
+    _identity = None
+
+from collections import deque
+
+try:
     from voice.tts_tiny_ava import speak as _tts_speak, warmup as _tts_warmup
 except ImportError:
     _tts_speak = None
@@ -178,13 +185,14 @@ WAKE_PHRASES = (
 _LAST_WAKE_PHRASE = ""
 
 
-def _play_wake_chime() -> None:
-    """Speak a varied, polite wake acknowledgement using the normal TTS engine."""
+def _play_wake_chime(profile_name: str = "") -> None:
+    """Greet the recognized profile by name, with a varied acknowledgement."""
     global _LAST_WAKE_PHRASE
     choices = [phrase for phrase in WAKE_PHRASES if phrase != _LAST_WAKE_PHRASE]
     phrase = random.choice(choices or list(WAKE_PHRASES))
     _LAST_WAKE_PHRASE = phrase
-    _respond("آدا: " + phrase)
+    greeting = f"سلام {profile_name}، " if profile_name else ""
+    _respond("آدا: " + greeting + phrase)
 
 
 ROOT = Path(__file__).resolve().parent
@@ -424,8 +432,13 @@ def _weather(city: str = "") -> str:
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
         return f"دریافت آب‌وهوا ناموفق بود؛ اینترنت یا سرویس هواشناسی در دسترس نیست. ({exc})"
 
-def execute(text: str) -> bool:
+def execute(text: str, profile_id: str | None = None) -> bool:
     command = normalize(text)
+    if _identity is None or not profile_id:
+        return True
+    permission = _identity.required_permission(command)
+    if not _identity.has_permission(profile_id, permission):
+        return True
     print(f"آدا شنید: {text or 'صدای قابل تشخیص نبود'}")
     if command in EXIT:
         # Stop the independent MPV process before shutting down the assistant.
@@ -536,7 +549,8 @@ def _word_texts(items) -> list[str]:
     return [str(item.get("text", "")).strip()
             for item in items if isinstance(item, dict) and item.get("text")]
 
-def _live_output_loop(process, stop_event: threading.Event) -> None:
+def _live_output_loop(process, stop_event: threading.Event,
+                      audio_buffer: deque, audio_lock: threading.Lock) -> None:
     committed: list[str] = []
     partial: list[str] = []
     last_width = 0
@@ -551,28 +565,49 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
         if not command:
             return
 
-        # "آدا" is the wake word. Accept it anywhere in the utterance
-        # because streaming ASR may prepend a short filler/noise token.
-        match = re.search(r"(?:^|\s)(آدا)(?=\s|$)", command)
-        if match:
-            command = command[match.end():].strip()
-            if not command:
-                wake_deadline = time.monotonic() + wake_timeout
-                _play_wake_chime()
-                return
-            # Keep the assistant awake briefly after every command so follow-up
-            # commands do not require repeating the wake word immediately.
-            wake_deadline = time.monotonic() + wake_timeout
-            if not execute(command):
-                stop_event.set()
+        match = re.search(r"(?:^|\\s)(آدا|آداب)(?=\\s|$)", command)
+        is_wake = match is not None
+        if not is_wake and time.monotonic() > wake_deadline:
             return
 
-        if time.monotonic() <= wake_deadline:
-            # Refresh the follow-up window after each accepted command.
+        # Identify every utterance independently. Unknown, weak, ambiguous,
+        # or unavailable recognition is always discarded silently.
+        if _identity is None:
+            return
+        with audio_lock:
+            captured = b"".join(audio_buffer)
+        if not captured:
+            return
+        try:
+            import numpy as np
+            samples = np.frombuffer(captured, dtype="<f4")
+            frame = 640
+            chunks = []
+            for offset in range(0, samples.size - frame + 1, frame):
+                part = samples[offset:offset + frame]
+                if float(np.sqrt(np.mean(part * part))) >= 0.004:
+                    chunks.append(part)
+            if not chunks:
+                return
+            speech = np.concatenate(chunks)[-int(6.0 * ASR_RATE):]
+            profile = _identity.identify_audio(speech, ASR_RATE)
+        except Exception as exc:
+            print(f"ADA speaker recognition unavailable: {type(exc).__name__}", file=sys.stderr)
+            return
+        if profile is None:
+            return
+
+        if is_wake:
+            command = command[match.end():].strip()
             wake_deadline = time.monotonic() + wake_timeout
-            if not execute(command):
-                stop_event.set()
-        # Otherwise discard the utterance silently: ADA is asleep.
+            if not command:
+                _play_wake_chime(profile.get("name", ""))
+                return
+        else:
+            wake_deadline = time.monotonic() + wake_timeout
+
+        if not execute(command, profile.get("id")):
+            stop_event.set()
 
     for raw_line in process.stdout:
         if stop_event.is_set():
@@ -611,14 +646,8 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
                 partial = (_word_texts(event.get("open")) +
                            _word_texts(event.get("tail")))
 
-        # Wake as soon as a partial hypothesis contains the complete wake word.
-        # The final turn still dispatches any command spoken after "آدا".
-        if not wake_announced:
-            live_text = " ".join(committed + partial).strip()
-            if re.search(r"(?:^|\s)آدا(?=\s|$)", normalize(live_text)):
-                wake_announced = True
-                wake_deadline = time.monotonic() + wake_timeout
-
+        # Wake state is activated only after a completed utterance has
+        # passed speaker verification; partial hypotheses never authenticate.
         # Do not print or expose recognized conversation while asleep.
         if wake_deadline > time.monotonic():
             preview = " ".join(committed + partial).strip()
@@ -666,8 +695,11 @@ def live_main() -> int:
         return 2
 
     stop_event = threading.Event()
+    audio_buffer = deque(maxlen=200)  # 8 seconds of 16 kHz float32 audio
+    audio_lock = threading.Lock()
     output_thread = threading.Thread(
-        target=_live_output_loop, args=(recognizer, stop_event), daemon=True
+        target=_live_output_loop,
+        args=(recognizer, stop_event, audio_buffer, audio_lock), daemon=True
     )
     output_thread.start()
 
@@ -681,11 +713,13 @@ def live_main() -> int:
             audio = recorder.stdout.read(frame_bytes)
             if not audio:
                 break
-            # Feed silence while ADA is speaking. This prevents speaker
-            # playback and acoustic echo from becoming new ASR turns.
+            # Keep microphone history for speaker embeddings; never include
+            # ADA's own TTS playback in a profile decision.
             if _TTS_ACTIVE.is_set():
                 recognizer.stdin.write(bytes(frame_bytes))
             else:
+                with audio_lock:
+                    audio_buffer.append(audio)
                 recognizer.stdin.write(audio)
     except KeyboardInterrupt:
         print("\nآدا: در حال توقف...")
