@@ -8,7 +8,7 @@
 
 #define CHUNK_SAMPLES 640u       /* 40 ms at 16 kHz, TinyASR live frame */
 #define PREROLL_FRAMES 5u        /* 200 ms to preserve the start of a word */
-#define STARTUP_SAMPLES 12800u  /* 800 ms startup context; reduce first-word latency */
+#define STARTUP_SAMPLES 3200u   /* 200 ms; use the 5-frame pre-roll as startup context */
 #define START_RMS 0.0040f
 
 static void emit(const char *json) {
