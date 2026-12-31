@@ -55,6 +55,54 @@ def _start_tts_worker() -> None:
             threading.Thread(target=_tts_worker, name="ada-tts", daemon=True).start()
             _TTS_WORKER_STARTED = True
 
+
+def _play_wake_chime() -> None:
+    """Play a tiny synthesized wake acknowledgement without loading the TTS model."""
+    print("آدا: در خدمتم، بفرما.")
+    player = shutil.which(os.environ.get("ADA_WAKE_PLAYER", "pw-play"))
+    if not player:
+        player = shutil.which("mpv")
+    if not player:
+        return
+
+    # Two soft ascending notes, generated locally; no downloaded audio asset.
+    sample_rate = 24000
+    notes = ((740.0, 0.085), (988.0, 0.115))
+    pcm = bytearray()
+    for frequency, duration in notes:
+        count = int(sample_rate * duration)
+        for index in range(count):
+            edge = min(1.0, index / 180.0, (count - index - 1) / 220.0)
+            envelope = max(0.0, edge)
+            sample = int(6500 * envelope * math.sin(2.0 * math.pi * frequency * index / sample_rate))
+            pcm.extend(struct.pack("<h", sample))
+        pcm.extend(b"\\x00\\x00" * int(sample_rate * 0.025))
+
+    _TTS_ACTIVE.set()
+    try:
+        with tempfile.NamedTemporaryFile(prefix="ada-wake-", suffix=".wav") as tmp:
+            with wave.open(tmp, "wb") as wav:
+                wav.setnchannels(1)
+                wav.setsampwidth(2)
+                wav.setframerate(sample_rate)
+                wav.writeframes(pcm)
+            tmp.flush()
+            if Path(player).name == "mpv":
+                cmd = [player, "--no-video", "--really-quiet", "--audio-display=no",
+                       "--terminal=no", "--force-window=no", "--", tmp.name]
+            else:
+                cmd = [player, tmp.name]
+            subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=2, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    finally:
+        time.sleep(0.20)
+        with _TTS_QUEUE_LOCK:
+            if _TTS_QUEUE.empty():
+                _TTS_ACTIVE.clear()
+
+
 ROOT = Path(__file__).resolve().parent
 
 # Use the isolated TTS environment created by install-voice.sh when launched
@@ -420,7 +468,7 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
             command = command[match.end():].strip()
             if not command:
                 wake_deadline = time.monotonic() + wake_timeout
-                _respond("آدا: در خدمتم، بفرما.")
+                _play_wake_chime()
                 return
             # Keep the assistant awake briefly after every command so follow-up
             # commands do not require repeating the wake word immediately.
