@@ -606,6 +606,7 @@ def _live_output_loop(process, stop_event: threading.Event,
         elif command:
             # A combined wake phrase + command completes this interaction.
             command_listening.clear()
+            pending_wake_audio.clear()
         wake_signal.clear()
 
         with audio_lock:
