@@ -615,8 +615,6 @@ def _live_output_loop(process, stop_event: threading.Event,
             return
 
         if is_wake:
-            if match:
-                command = command[match.end():].strip()
             hearing_check = (
                 "صدای من" in command and
                 any(word in command for word in ("شنو", "می شنوی", "می شنو", "می شنوم"))
