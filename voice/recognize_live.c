@@ -99,6 +99,9 @@ int main(int argc, char **argv) {
                 energy += (double)chunk[i] * chunk[i];
             float rms = (float)sqrt(energy / CHUNK_SAMPLES);
 
+            if (debug && (++debug_frames % 25u) == 0u)
+                fprintf(stderr, "ADA ASR debug: idle rms=%.5f voiced=%u preroll=%zu\\n", rms, voiced_blocks, pre_roll_count);
+
             int started_now = 0;
             if (!capturing) {
                 if (rms >= START_RMS) voiced_blocks++;
@@ -106,6 +109,7 @@ int main(int argc, char **argv) {
                 if (voiced_blocks < 2) continue;
                 capturing = 1;
                 started_now = 1;
+                if (debug) fprintf(stderr, "ADA ASR debug: speech start rms=%.5f preroll=%zu\\n", rms, pre_roll_count);
                 pending_count = 0;
                 size_t oldest = (pre_roll_next + PREROLL_FRAMES - pre_roll_count) % PREROLL_FRAMES;
                 for (size_t i = 0; i < pre_roll_count; i++) {
@@ -137,6 +141,7 @@ int main(int argc, char **argv) {
                 continue;
             }
 
+            if (debug) fprintf(stderr, "ADA ASR debug: session created; initial_samples=%zu\\n", pending_count);
             int ended = 0;
             for (size_t offset = 0; offset < pending_count; offset += CHUNK_SAMPLES) {
                 size_t count = pending_count - offset;
@@ -168,7 +173,10 @@ int main(int argc, char **argv) {
         else silence_blocks = 0;
 
         /* 10 x 40 ms = 400 ms of trailing silence for quicker turn dispatch. */
+        if (debug && (ended || silence_blocks == 1u || silence_blocks == 10u))
+            fprintf(stderr, "ADA ASR debug: active rms=%.5f silence_blocks=%u eou=%d\\n", rms, silence_blocks, ended);
         if (ended || silence_blocks >= 10) {
+            if (debug) fprintf(stderr, "ADA ASR debug: finishing turn (%s)\\n", ended ? "eou" : "silence");
             finish_turn(&session);
             silence_blocks = 0;
         }
