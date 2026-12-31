@@ -436,7 +436,9 @@ def execute(text: str, profile_id: str | None = None) -> bool:
     command = normalize(text)
     if _identity is None or not profile_id:
         return True
-    permission = _identity.required_permission(command)
+    permission = ("email_mark_read" if _features is not None
+                  and getattr(_features, "_EMAIL_MARK_PENDING", False)
+                  else _identity.required_permission(command))
     if not _identity.has_permission(profile_id, permission):
         return True
     print(f"آدا شنید: {text or 'صدای قابل تشخیص نبود'}")
@@ -540,7 +542,21 @@ def push_to_talk_main() -> int:
             try: text = transcribe(wav_path)
             except (subprocess.CalledProcessError, ValueError, OSError) as exc:
                 print(f"آدا: خطا در تشخیص گفتار: {exc}"); continue
-        if not execute(text): return 0
+        profile = None
+        if _identity is not None:
+            try:
+                with wave.open(str(wav_path), "rb") as source:
+                    rate = source.getframerate()
+                    samples = array.array("h", source.readframes(source.getnframes()))
+                if sys.byteorder != "little":
+                    samples.byteswap()
+                import numpy as np
+                profile = _identity.identify_audio(np.asarray(samples, dtype=np.float32) / 32768.0, rate)
+            except Exception:
+                profile = None
+        if profile is None:
+            continue
+        if not execute(text, profile.get("id")): return 0
 
 
 def _word_texts(items) -> list[str]:
@@ -576,6 +592,7 @@ def _live_output_loop(process, stop_event: threading.Event,
             return
         with audio_lock:
             captured = b"".join(audio_buffer)
+            audio_buffer.clear()
         if not captured:
             return
         try:
