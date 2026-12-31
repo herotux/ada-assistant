@@ -258,9 +258,15 @@ class TinyAvaTTS:
             with wave.open(str(path), "wb") as wav:
                 wav.setnchannels(1); wav.setsampwidth(2); wav.setframerate(SAMPLE_RATE)
                 wav.writeframes(pcm)
-            subprocess.run([player, str(path)], stdin=subprocess.DEVNULL,
+            if Path(player).name == "mpv":
+                cmd = [player, "--no-video", "--really-quiet", "--audio-display=no",
+                       "--terminal=no", "--force-window=no", "--", str(path)]
+            else:
+                # Compatibility fallback for minimal installations without MPV.
+                cmd = [player, str(path)]
+            subprocess.run(cmd, stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           timeout=max(8, len(audio) / SAMPLE_RATE + 5), check=False)
+                           timeout=max(8, len(audio) / SAMPLE_RATE + 8), check=False)
         finally:
             path.unlink(missing_ok=True)
         return True
@@ -268,7 +274,12 @@ class TinyAvaTTS:
     def speak(self, text: str) -> bool:
         if os.environ.get("ADA_TTS", "1").lower() in {"0", "false", "off", "no"}:
             return False
-        player = shutil_which("pw-play")
+        # Use MPV for TTS as well as music. MPV follows the system's
+        # default PipeWire/PulseAudio sink and handles device-format conversion
+        # (including 24 kHz mono WAV -> the active output profile) consistently.
+        player = shutil_which(os.environ.get("ADA_TTS_PLAYER", "mpv"))
+        if not player:
+            player = shutil_which("pw-play")
         if not player:
             return False
         try:
