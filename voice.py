@@ -642,9 +642,6 @@ def _live_output_loop(process, stop_event: threading.Event,
                 command_listening.set()
                 _play_wake_chime(profile.get("name", ""))
                 return
-        else:
-            wake_deadline = time.monotonic() + wake_timeout
-
         if not execute(command, profile.get("id")):
             stop_event.set()
 
