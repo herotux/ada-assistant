@@ -6,6 +6,7 @@ import argparse
 import os
 import signal
 import subprocess
+import sys
 import time
 import wave
 from collections import deque
@@ -91,7 +92,7 @@ def record_template(seconds: int = 5):
         proc.communicate()
         target.unlink(missing_ok=True)
         raise RuntimeError("ضبط به‌موقع متوقف نشد.")
-    if proc.returncode not in (0, 1) or not target.is_file() or target.stat().st_size <= 44:
+    if proc.returncode not in (0, 1, -signal.SIGINT) or not target.is_file() or target.stat().st_size <= 44:
         target.unlink(missing_ok=True)
         raise RuntimeError("ضبط نمونه ناموفق بود: " + (error or "").strip())
     with wave.open(str(target), "rb") as f:
