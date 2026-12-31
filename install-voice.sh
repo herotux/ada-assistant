@@ -68,7 +68,7 @@ if [ ! -x ".venv/bin/python" ]; then
     python3 -m venv .venv
 fi
 .venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install --prefer-binary "numpy>=1.26,<3" "onnxruntime>=1.22,<2"
+.venv/bin/python -m pip install --prefer-binary "numpy>=1.26,<3" "onnxruntime>=1.22,<2" "sherpa-onnx>=1.12,<2"
 
 echo "[6/7] Downloading Tiny-Ava v2 and Persian G2P models..."
 mkdir -p "$TTS_MODEL_DIR"
@@ -87,6 +87,10 @@ download_tts_asset() {
         mv "$output.tmp" "$output"
     fi
 }
+mkdir -p third_party/speaker-recognition
+download_tts_asset \
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx" \
+    "third_party/speaker-recognition/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx" 8000000
 download_tts_asset \
     "https://raw.githubusercontent.com/mallahyari/tiny-ava/main/demo/assets/g2p/g2p_encoder.onnx" \
     "$TTS_MODEL_DIR/g2p_encoder.onnx" 3000000
