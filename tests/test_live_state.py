@@ -58,6 +58,10 @@ class UtteranceClassificationTests(unittest.TestCase):
     def test_detector_wake_with_transcript_without_wake_word(self):
         self.assertEqual(classify_utterance("سلام", True), ("wake", "سلام"))
 
+    def test_wake_word_inside_command_is_not_treated_as_prefix(self):
+        self.assertEqual(classify_utterance("آهنگ آدا پخش کن", False),
+                         ("command", "آهنگ آدا پخش کن"))
+
     def test_regular_command(self):
         self.assertEqual(classify_utterance("آهنگ پخش کن", False),
                          ("command", "آهنگ پخش کن"))
