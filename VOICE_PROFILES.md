@@ -1,58 +1,95 @@
-# ADA Voice Profiles
+# ADA Voice Profiles and Speaker Recognition
 
-ADA's local speaker-profile foundation is available through `voice/identity.py`.
-Profiles and enrollment recordings are stored on the Raspberry Pi under
-`~/.local/state/ada/identity/` (or `ADA_STATE_DIR/identity/`). The directory
-is restricted to the current operating-system user (0700); profile metadata and
-recordings are restricted to that user (0600).
+ADA uses local speaker embeddings through sherpa-onnx. Profile metadata, embedding
+vectors, and enrollment recordings stay on the Raspberry Pi under
+`~/.local/state/ada/identity/` (or `ADA_STATE_DIR/identity/`). Directories are
+restricted to the current OS user (0700); profile data and recordings are 0600.
 
-## Create and enroll profiles
+## Install the offline speaker engine
 
-Run these commands from the repository root:
+From the repository root:
+
+```bash
+./install-voice.sh
+```
+
+The installer adds the `sherpa-onnx` Python package to ADA's isolated virtual
+environment and downloads the 3D-Speaker ERes2Net ONNX embedding model into
+`third_party/speaker-recognition/`. Runtime inference is local and uses CPU.
+
+## Create and enroll the owner profile
 
 ```bash
 python3 voice/identity.py add "حمید" --permissions general,music,system_status,notes,reminders,email_read,email_search
 python3 voice/identity.py list
-python3 voice/identity.py enroll PROFILE_ID --seconds 6
-python3 voice/identity.py enroll PROFILE_ID --seconds 6
+python3 voice/identity.py enroll PROFILE_ID --seconds 7
+python3 voice/identity.py enroll PROFILE_ID --seconds 7
+python3 voice/identity.py enroll PROFILE_ID --seconds 7
 ```
 
-Use the ID printed by `add` in the enrollment commands. Record in a quiet room,
-speak naturally, and use more than one sample with normal variation. Up to ten
-sample recordings are retained per profile.
+Replace `PROFILE_ID` with the ID printed by `add`. Enrollment records a clean
+sample and computes its speaker embedding. Use a quiet room, speak naturally,
+and vary the words and intonation between samples. Each profile retains up to
+ten samples and corresponding embeddings. Existing WAV-only samples from the
+earlier profile-storage prototype must be enrolled again to generate embeddings.
 
-## Permission management
+When the owner says «آدا», ADA verifies the utterance against enrolled profiles.
+A recognized speaker is greeted by their profile name, e.g. «سلام حمید، ...».
+Each follow-up utterance is independently checked again. If no profile matches,
+the score is weak, two profiles are too close, the model is missing, or inference
+fails, ADA silently discards the utterance. No partial transcript is printed.
+
+## Manage profiles and permissions
 
 ```bash
-python3 voice/identity.py grant PROFILE_ID music
+python3 voice/identity.py add "سمیرا" --permissions general,music
+python3 voice/identity.py grant PROFILE_ID reminders
 python3 voice/identity.py revoke PROFILE_ID email_read
+python3 voice/identity.py list
 python3 voice/identity.py remove PROFILE_ID
 ```
 
 Supported permission identifiers:
 
-- `general`: harmless general commands
-- `music`: music playback and controls
+- `general`: general commands, time/date, weather, and simple conversation
+- `music`: playback and music controls
 - `system_status`: device status and diagnostics
 - `notes`: private notes
-- `reminders`: personal reminders and agenda
-- `email_read`: read/check email
+- `reminders`: reminders and agenda
+- `email_read`: check/read email
 - `email_search`: search email
-- `email_mark_read`: mark email as read (should also require explicit confirmation)
+- `email_mark_read`: mark email as read (still requires the existing spoken confirmation)
 - `admin`: reserved for future owner-only administration
 
-## Security and current implementation boundary
+A command is silently ignored if the identified profile lacks the required
+permission. Permission names are checked by ADA before dispatching a command.
 
-This commit implements private profile storage, sample enrollment, and a
-per-profile permission policy API. It does **not** yet identify a speaker from
-live microphone audio. The enrolled WAV files are training/enrollment material,
-not proof of identity. Until a tested speaker-embedding model, similarity
-threshold, anti-replay/liveness checks, and live-audio integration are in place,
-ADA must not treat a profile as authenticated or grant its permissions.
+## Recognition tuning
 
-The live assistant's current wake-word/command path is intentionally unchanged
-in this foundation commit. The next implementation stage is to add an offline
-speaker-embedding backend and evaluate it on the Raspberry Pi. Once identity
-confidence is calibrated, unknown or ambiguous voices will be discarded silently
-as requested. Sensitive actions should require a second confirmation even after
-speaker recognition.
+The initial conservative defaults are:
+
+- `ADA_SPEAKER_THRESHOLD=0.60`: minimum cosine similarity
+- `ADA_SPEAKER_MARGIN=0.05`: minimum gap between the best and second-best profile
+- `ADA_SPEAKER_THREADS=1`: ONNX inference threads
+
+These are configurable environment variables. Do not lower the threshold just
+to make recognition easier: first collect several clean samples and test known
+and unknown speakers in the actual room and microphone setup. A higher threshold
+reduces false accepts but may reject the owner's voice more often.
+
+## Security boundary
+
+Speaker embeddings are biometric identifiers and should be treated as private.
+They are stored locally and are not sent to a cloud service by this feature.
+
+Voice matching is not equivalent to strong authentication. The selected
+pretrained model is a general speaker-embedding model and has not yet been
+calibrated for this particular Persian-speaking user, room, microphone, or
+Raspberry Pi. It is also not a certified anti-spoofing/liveness detector:
+someone playing a recording of an enrolled voice may be able to fool it.
+Therefore do not rely on voice matching alone to protect high-impact actions,
+credentials, financial operations, or confidential email. Keep sensitive
+operations behind an additional confirmation or a separate trusted channel.
+
+The live and push-to-talk command paths both require a recognized enrolled
+profile. Unknown or ambiguous speakers receive no spoken response.
