@@ -754,6 +754,8 @@ def live_main() -> int:
     command_listening = threading.Event()
     command_wait_started = None
     command_timeout = max(3.0, float(os.environ.get("ADA_WAKE_TIMEOUT", "12")))
+    last_capture_mode = None
+    flow_debug = os.environ.get("ADA_FLOW_DEBUG", "0") == "1"
     preroll = deque(maxlen=40)  # 1.6 seconds; preserve the wake word and first command syllables
     output_thread = threading.Thread(
         target=_live_output_loop,
@@ -780,6 +782,10 @@ def live_main() -> int:
                 0.0 if command_wait_started is None else time.monotonic() - command_wait_started,
                 command_timeout,
             )
+            if mode != last_capture_mode:
+                if flow_debug:
+                    print(f"ADA flow: capture mode -> {mode}", file=sys.stderr, flush=True)
+                last_capture_mode = mode
             if mode == "mute":
                 # Do not let ADA's own voice enter ASR or speaker verification.
                 command_wait_started = None
