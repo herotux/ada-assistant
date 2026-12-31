@@ -582,7 +582,7 @@ def _live_output_loop(process, stop_event: threading.Event,
         if not command:
             return
 
-        match = re.search(r"(?:^|\\s)(آدا|آداب)(?=\\s|$)", command)
+        match = re.search(r"(?:^|\s)(آدا|آداب)(?=\s|$)", command)
         is_wake = match is not None
         if not is_wake and time.monotonic() > wake_deadline:
             return
