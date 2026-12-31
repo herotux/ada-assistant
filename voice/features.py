@@ -653,12 +653,12 @@ def handle(command: str, respond: Callable[[str], None] | None = None) -> str | 
             return "عملیات لغو شد."
         return "برای علامت‌گذاری همه ایمیل‌ها بگو بله یا لغو."
 
-    if any(x in command for x in ("همه ایمیل ها رو خوانده شده", "همه ایمیل ها را خوانده شده",
-                                  "ایمیل ها رو خوانده شده کن", "همه ایمیل ها رو بخونده شده")):
+    if (("همه" in command and "ایمیل" in command and ("خوانده شده" in command or "علامت بزن" in command))
+            or any(x in command for x in ("ایمیل ها رو خوانده شده کن", "همه ایمیل ها رو بخونده شده"))):
         _EMAIL_MARK_PENDING = True
         return "این کار وضعیت همه ایمیل‌های خوانده‌نشده صندوق ورودی رو تغییر می‌ده. مطمئنی؟ بگو بله یا لغو."
 
-    search_match = re.search(r"(?:ایمیل|ایمیل ها|ایمیل‌های) (?:درباره|حاوی|با عبارت|شامل) (.+)$", command)
+    search_match = re.search(r"ایمیل.*?(?:درباره|حاوی|با عبارت|شامل|که توش|که داخلش)\\s+(.+)$", command)
     if search_match:
         query = search_match.group(1).strip().strip('"')
         if respond and query:
