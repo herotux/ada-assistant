@@ -545,7 +545,7 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
     wake_timeout = max(3.0, float(os.environ.get("ADA_WAKE_TIMEOUT", "12")))
     wake_announced = False
 
-    def dispatch_recognized(text: str, already_announced: bool = False) -> None:
+    def dispatch_recognized(text: str) -> None:
         nonlocal wake_deadline
         command = normalize(text)
         if not command:
@@ -558,8 +558,7 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
             command = command[match.end():].strip()
             if not command:
                 wake_deadline = time.monotonic() + wake_timeout
-                if not already_announced:
-                    _play_wake_chime()
+                _play_wake_chime()
                 return
             # Keep the assistant awake briefly after every command so follow-up
             # commands do not require repeating the wake word immediately.
@@ -592,7 +591,7 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
                 sys.stdout.write("\\r" + (" " * last_width) + "\\r")
                 sys.stdout.flush()
             if text:
-                dispatch_recognized(text, already_announced=wake_announced)
+                dispatch_recognized(text)
             committed, partial, last_width, last_preview = [], [], 0, ""
             wake_announced = False
             continue
@@ -619,7 +618,6 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
             if re.search(r"(?:^|\s)آدا(?=\s|$)", normalize(live_text)):
                 wake_announced = True
                 wake_deadline = time.monotonic() + wake_timeout
-                _play_wake_chime()
 
         # Do not print or expose recognized conversation while asleep.
         if wake_deadline > time.monotonic():
@@ -634,7 +632,7 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
     if not stop_event.is_set() and (committed or partial):
         text = " ".join(committed + partial).strip()
         if text:
-            dispatch_recognized(text, already_announced=wake_announced)
+            dispatch_recognized(text)
 
 def live_main() -> int:
     missing = [str(p) for p in (MODEL, VAD, LIVE_RECOGNIZER) if not p.exists()]
