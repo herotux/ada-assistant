@@ -31,3 +31,21 @@ class WakeAudioBuffer:
 
     def clear(self) -> None:
         self._wake_audio = b""
+
+
+def classify_utterance(command: str, wake_detected: bool = False) -> tuple[str, str]:
+    """Classify a normalized transcript and remove its leading wake phrase.
+
+    Returns (kind, command), where kind is 'wake', 'command', or 'empty'.
+    """
+    import re
+
+    value = command.strip()
+    match = re.search(r"(?:^|\\s)(آدا|آداب)(?=\\s|$)", value)
+    if match is not None:
+        return "wake", value[match.end():].strip()
+    if wake_detected:
+        return "wake", value
+    if value:
+        return "command", value
+    return "empty", ""
