@@ -628,7 +628,11 @@ def _live_output_loop(process, stop_event: threading.Event,
             if match:
                 command = command[match.end():].strip()
             wake_deadline = time.monotonic() + wake_timeout
-            if not command or command in ("سلام", "بیداری", "صدای منو می شنوی", "صدای من رو می شنوی"):
+            hearing_check = (
+                "صدای من" in command and
+                any(word in command for word in ("شنو", "می شنوی", "می شنو", "می شنوم"))
+            )
+            if not command or command in ("سلام", "بیداری") or hearing_check:
                 _play_wake_chime(profile.get("name", ""))
                 return
         else:
