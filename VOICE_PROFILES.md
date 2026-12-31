@@ -33,8 +33,10 @@ and vary the words and intonation between samples. Each profile retains up to
 ten samples and corresponding embeddings. Existing WAV-only samples from the
 earlier profile-storage prototype must be enrolled again to generate embeddings.
 
-When the owner says «آدا», ADA verifies the utterance against enrolled profiles.
-A recognized speaker is greeted by their profile name, e.g. «سلام حمید، ...».
+When a sufficiently long utterance containing «آدا» matches an enrolled profile,
+ADA greets the person by their profile name, e.g. «سلام حمید، ...». Very short
+one-word wake utterances may not contain enough speech for speaker embeddings;
+for initial testing, say «آدا، بیداری؟» or «آدا، سلام» rather than only «آدا».
 Each follow-up utterance is independently checked again. If no profile matches,
 the score is weak, two profiles are too close, the model is missing, or inference
 fails, ADA silently discards the utterance. No partial transcript is printed.
@@ -44,6 +46,7 @@ fails, ADA silently discards the utterance. No partial transcript is printed.
 ```bash
 python3 voice/identity.py add "سمیرا" --permissions general,music
 python3 voice/identity.py grant PROFILE_ID reminders
+python3 voice/identity.py grant PROFILE_ID vehicle
 python3 voice/identity.py revoke PROFILE_ID email_read
 python3 voice/identity.py list
 python3 voice/identity.py remove PROFILE_ID
@@ -59,6 +62,8 @@ Supported permission identifiers:
 - `email_read`: check/read email
 - `email_search`: search email
 - `email_mark_read`: mark email as read (still requires the existing spoken confirmation)
+- `vehicle`: simulated vehicle controls
+- `terminal`: open a local terminal
 - `admin`: reserved for future owner-only administration
 
 A command is silently ignored if the identified profile lacks the required
