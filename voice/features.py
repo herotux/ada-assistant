@@ -229,6 +229,16 @@ def _smart_music(command: str) -> str | None:
 _PENDING_USB_SOURCES: list[Path] = []
 
 
+def stop_music() -> bool:
+    """Stop the MPV music player, if it is running."""
+    result = _mpv(["quit"])
+    try:
+        MPV_SOCKET.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return result is not None
+
+
 def _music(command: str) -> str | None:
     global _PENDING_USB_SOURCES
     smart = _smart_music(command)
