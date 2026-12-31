@@ -28,7 +28,7 @@ MODEL_PATH = Path(os.environ.get(
 
 KNOWN_PERMISSIONS = {
     "general", "music", "system_status", "notes", "reminders",
-    "email_read", "email_search", "email_mark_read", "admin",
+    "email_read", "email_search", "email_mark_read", "vehicle", "terminal", "admin",
 }
 _EXTRACTOR = None
 
@@ -283,8 +283,12 @@ def required_permission(command: str) -> str:
         return "email_search"
     if "ایمیل" in text:
         return "email_read"
-    if any(x in text for x in ("آهنگ", "موسیقی", "پلی لیست", "پلی‌لیست", "صدا رو زیاد", "صدا رو کم", "مکث کن", "ادامه بده")):
+    if any(x in text for x in ("آهنگ", "موسیقی", "پلی لیست", "پلی‌لیست", "پخش کن", "مکث", "ادامه بده", "آهنگ بعدی", "آهنگ قبلی", "صدا رو زیاد", "صدا رو کم")):
         return "music"
+    if any(x in text for x in ("شیشه", "چراغ کابین", "چراغ داخل", "رله", "برق تجهیزات")):
+        return "vehicle"
+    if any(x in text for x in ("ترمینال", "خط فرمان")):
+        return "terminal"
     if any(x in text for x in ("یادداشت", "آخرین یادداشت")):
         return "notes"
     if any(x in text for x in ("یادآوری", "قرار ثبت", "برنامه امروز", "قرارهای امروز")):
