@@ -456,7 +456,7 @@ def _email_body(msg) -> str:
             chunks.append(payload.decode(charset, "replace"))
         if chunks:
             break
-    body = re.sub(r"\\s+", " ", " ".join(chunks))
+    body = re.sub(r"\s+", " ", " ".join(chunks))
     return body.strip()[:500]
 
 
@@ -660,7 +660,7 @@ def handle(command: str, respond: Callable[[str], None] | None = None) -> str | 
         _EMAIL_MARK_PENDING = True
         return "این کار وضعیت همه ایمیل‌های خوانده‌نشده صندوق ورودی رو تغییر می‌ده. مطمئنی؟ بگو بله یا لغو."
 
-    search_match = re.search(r"ایمیل.*?(?:درباره|حاوی|با عبارت|شامل|که توش|که داخلش)\\s+(.+)$", command)
+    search_match = re.search(r"ایمیل.*?(?:درباره|حاوی|با عبارت|شامل|که توش|که داخلش)\s+(.+)$", command)
     if search_match:
         query = search_match.group(1).strip().strip('"')
         if respond and query:
