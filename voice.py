@@ -618,7 +618,7 @@ def _live_output_loop(process, stop_event: threading.Event,
         if is_wake:
             command = command[match.end():].strip()
             wake_deadline = time.monotonic() + wake_timeout
-            if not command:
+            if not command or command in ("سلام", "بیداری", "صدای منو می شنوی", "صدای من رو می شنوی"):
                 _play_wake_chime(profile.get("name", ""))
                 return
         else:
@@ -678,6 +678,18 @@ def live_main() -> int:
         print("آدا: نصب حالت زنده کامل نیست؛ ابتدا ./install-voice.sh را اجرا کن.")
         print("\n".join(missing))
         return 2
+
+    if _identity is None:
+        print("آدا: ماژول تشخیص هویت در دسترس نیست؛ برای حفظ حریم خصوصی هیچ فرمانی اجرا نمی‌شود.")
+    else:
+        try:
+            profiles = _identity.list_profiles()
+            ready = [p for p in profiles if p.get("enabled") and p.get("embeddings")]
+            if not ready:
+                print("آدا: هنوز پروفایل صوتی آماده‌ای ثبت نشده؛ فرمان‌ها تا ثبت نمونه معتبر اجرا نمی‌شوند.")
+                print("ساخت پروفایل: .venv/bin/python voice/identity.py add \"نام\" --permissions general")
+        except Exception as exc:
+            print(f"آدا: خواندن پروفایل‌ها ناموفق بود: {type(exc).__name__}")
 
     recorder_path = shutil.which("pw-record")
     if not recorder_path:
