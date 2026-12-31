@@ -24,6 +24,7 @@ from collections import deque
 
 from voice.live_state import WakeAudioBuffer as _WakeAudioBuffer
 from voice.live_state import capture_mode as _live_capture_mode
+from voice.live_state import classify_utterance as _classify_utterance
 
 try:
     from voice.tts_tiny_ava import speak as _tts_speak, warmup as _tts_warmup
@@ -590,9 +591,10 @@ def _live_output_loop(process, stop_event: threading.Event,
 
         # ASR may end a wake turn without emitting words. Keep the wake
         # event alive so the captured speaker audio can still be verified.
-        match = re.search(r"(?:^|\s)(آدا|آداب)(?=\s|$)", command)
-        is_wake = match is not None or wake_signal.is_set()
-        if not command and not is_wake:
+        # Classify explicit wake words and detector-only wake events alike.
+        utterance_kind, command = _classify_utterance(command, wake_signal.is_set())
+        is_wake = utterance_kind == "wake"
+        if utterance_kind == "empty":
             return
         if not is_wake:
             # The capture loop owns the bounded command window. Ignore stale
@@ -600,6 +602,9 @@ def _live_output_loop(process, stop_event: threading.Event,
             if not command_listening.is_set():
                 return
             # Consume the one-shot window even if speaker verification rejects.
+            command_listening.clear()
+        elif command:
+            # A combined wake phrase + command completes this interaction.
             command_listening.clear()
         wake_signal.clear()
 
