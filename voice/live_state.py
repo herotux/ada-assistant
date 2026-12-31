@@ -41,7 +41,7 @@ def classify_utterance(command: str, wake_detected: bool = False) -> tuple[str, 
     import re
 
     value = command.strip()
-    match = re.search(r"(?:^|\s)(آدا|آداب)(?=\s|$)", value)
+    match = re.search(r"^(آدا|آداب)(?=\s|$)", value)
     if match is not None:
         return "wake", value[match.end():].strip()
     if wake_detected:
