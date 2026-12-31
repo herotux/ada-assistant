@@ -176,6 +176,8 @@ def _start_selected_tracks(tracks: list[str], label: str, command: str) -> str:
 
 
 def _smart_music(command: str) -> str | None:
+    if any(x in command for x in ("آهنگ بعدی", "آهنگ قبلی", "بعدی رو پخش", "قبلی رو پخش", "برو آهنگ بعد", "برو آهنگ قبل")):
+        return None
     roots = [MUSIC_DIR, *_mounted_music_sources()]
     playlist = re.search(r"(?:پلی\s*لیست|لیست پخش)\s+(.+?)(?:\s+رو)?\s+پخش", command)
     if playlist:
