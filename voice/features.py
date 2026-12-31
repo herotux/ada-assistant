@@ -155,12 +155,83 @@ def _start_music(root: Path, command: str) -> str:
     except OSError as exc:
         return f"اجرای پخش‌کننده ناموفق بود: {exc}"
 
+def _start_selected_tracks(tracks: list[str], label: str, command: str) -> str:
+    player = shutil_which("mpv")
+    if not player:
+        return "پخش‌کننده ام‌پی‌وی نصب نیست. دستور نصب: sudo apt install mpv"
+    if not tracks:
+        return f"برای «{label}» آهنگی پیدا نکردم."
+    try:
+        MPV_SOCKET.unlink(missing_ok=True)
+        launch = [player, "--no-video", "--force-window=no", "--idle=yes",
+                  "--loop-playlist=inf", f"--input-ipc-server={MPV_SOCKET}"]
+        if any(x in command for x in ("تصادفی", "شانسی")):
+            launch.append("--shuffle")
+        subprocess.Popen([*launch, *tracks], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+        return f"پخش «{label}» شروع شد؛ {len(tracks)} آهنگ پیدا کردم."
+    except OSError as exc:
+        return f"اجرای پخش‌کننده ناموفق بود: {exc}"
+
+
+def _smart_music(command: str) -> str | None:
+    roots = [MUSIC_DIR, *_mounted_music_sources()]
+    playlist = re.search(r"(?:پلی\s*لیست|لیست پخش)\s+(.+?)(?:\s+رو)?\s+پخش", command)
+    if playlist:
+        name = playlist.group(1).strip()
+        folders = []
+        for root in roots:
+            try:
+                folders.extend(p for p in root.rglob("*") if p.is_dir()
+                               and name in p.name.casefold())
+            except OSError:
+                pass
+        if folders:
+            # Prefer the closest exact folder name over a broad partial match.
+            folders.sort(key=lambda p: (p.name.casefold() != name, len(str(p))))
+            if len(folders) > 1 and folders[0].name.casefold() != name and folders[0].name.casefold() == folders[1].name.casefold():
+                return f"چند پلی‌لیست با نام «{name}» پیدا کردم؛ نام دقیق پوشه رو بگو."
+            return _start_music(folders[0], command)
+        return f"پلی‌لیست یا پوشه «{name}» رو پیدا نکردم."
+
+    mood = None
+    if any(x in command for x in ("غمگین", "احساسی", "دلگیر")):
+        mood = ("غمگین", "احساسی", "sad", "melancholy", "slow")
+    elif any(x in command for x in ("شاد", "انرژی", "انرژیک", "رقصی")):
+        mood = ("شاد", "انرژی", "انرژیک", "happy", "dance", "party", "upbeat")
+    if mood:
+        tracks = [t for root in roots for t in _audio_tracks(root)
+                  if any(tag in (Path(t).stem + " " + str(Path(t).parent)).casefold() for tag in mood)]
+        return _start_selected_tracks(tracks, "آهنگ‌های " + mood[0], command)
+
+    # Artist/title requests are matched against local filenames and parent folders.
+    artist_match = re.search(r"(?:یه\s+)?آهنگ\s+(?:از\s+)?(.+?)\s+پخش\s+کن$", command)
+    title_match = re.search(r"(?:آهنگ\s+)?(.+?)\s+(?:رو\s+)?پخش\s+کن$", command)
+    query = None
+    if artist_match:
+        query = artist_match.group(1).strip()
+    elif title_match and any(x in command for x in ("آهنگ", "شادمهر", "ابی", "معین")):
+        query = title_match.group(1).strip()
+    if query:
+        # Strip generic lead-in words while preserving artist/title words.
+        query = re.sub(r"^(?:یه|یک)\s+", "", query).strip()
+        tracks = [t for root in roots for t in _audio_tracks(root)
+                  if query.casefold() in (Path(t).stem + " " + str(Path(t).parent)).casefold()]
+        if tracks:
+            return _start_selected_tracks(tracks, query, command)
+        return f"آهنگی با نام یا هنرمند «{query}» در فایل‌های محلی پیدا نکردم."
+    return None
+
 
 _PENDING_USB_SOURCES: list[Path] = []
 
 
 def _music(command: str) -> str | None:
     global _PENDING_USB_SOURCES
+    smart = _smart_music(command)
+    if smart is not None:
+        return smart
     if _PENDING_USB_SOURCES:
         choice = re.search(r"(?:فلش|حافظه|گزینه)?\s*(اول|اولی|۱|1|دوم|دومی|۲|2|سوم|سومی|۳|3)", command)
         if choice and any(x in command for x in ("پخش", "فلش", "حافظه", "همون", "همان", "انتخاب")):
@@ -332,6 +403,95 @@ def _decode_header(value: str) -> str:
         for part, enc in parts
     ).strip()
 
+
+_EMAIL_MARK_PENDING = False
+
+
+def _email_connection():
+    host = os.environ.get("ADA_EMAIL_IMAP_HOST", "imap.gmail.com")
+    user = os.environ.get("ADA_EMAIL_USER", "")
+    password = os.environ.get("ADA_EMAIL_APP_PASSWORD", "")
+    if not user or not password:
+        raise RuntimeError("تنظیمات Gmail کامل نیست؛ فایل credentials.env را بررسی کن.")
+    client = imaplib.IMAP4_SSL(host, timeout=12)
+    client.login(user, password)
+    return client
+
+
+def _email_mark_all(respond: Callable[[str], None]) -> None:
+    client = None
+    try:
+        client = _email_connection()
+        status, _ = client.select("INBOX", readonly=False)
+        if status != "OK":
+            respond("به صندوق ورودی دسترسی پیدا نکردم.")
+            return
+        status, data = client.search(None, "UNSEEN")
+        ids = data[0].split() if status == "OK" and data and data[0] else []
+        if not ids:
+            respond("ایمیل خوانده‌نشده‌ای در صندوق ورودی نیست.")
+            return
+        status, _ = client.store(",".join(x.decode() for x in ids), "+FLAGS", "\\Seen")
+        respond(f"{len(ids)} ایمیل صندوق ورودی به‌عنوان خوانده‌شده علامت خورد." if status == "OK"
+                else "علامت‌گذاری ایمیل‌ها ناموفق بود.")
+    except (OSError, imaplib.IMAP4.error, TimeoutError, RuntimeError) as exc:
+        respond(f"علامت‌گذاری ایمیل‌ها ناموفق بود: {exc}")
+    finally:
+        if client is not None:
+            try: client.logout()
+            except Exception: pass
+
+
+def _email_body(msg) -> str:
+    chunks = []
+    parts = msg.walk() if msg.is_multipart() else [msg]
+    for part in parts:
+        if part.get_content_type() != "text/plain" or part.get_content_disposition() == "attachment":
+            continue
+        payload = part.get_payload(decode=True)
+        if payload:
+            charset = part.get_content_charset() or "utf-8"
+            chunks.append(payload.decode(charset, "replace"))
+        if chunks:
+            break
+    body = re.sub(r"\\s+", " ", " ".join(chunks))
+    return body.strip()[:500]
+
+
+def _email_search(query: str, respond: Callable[[str], None]) -> None:
+    client = None
+    try:
+        client = _email_connection()
+        status, _ = client.select("INBOX", readonly=True)
+        if status != "OK":
+            respond("به صندوق ورودی دسترسی پیدا نکردم.")
+            return
+        # IMAP quoted-string escaping; search is limited to the INBOX and does not mark messages read.
+        safe = query.replace("\\", "\\\\").replace('"', '\\"')
+        status, data = client.search(None, "TEXT", f'"{safe}"')
+        ids = data[0].split() if status == "OK" and data and data[0] else []
+        if not ids:
+            respond(f"ایمیلی شامل «{query}» در صندوق ورودی پیدا نکردم.")
+            return
+        summaries = []
+        for msg_id in ids[-5:][::-1]:
+            status, payload = client.fetch(msg_id, "(BODY.PEEK[])")
+            if status != "OK" or not payload or not isinstance(payload[0], tuple):
+                continue
+            msg = email.message_from_bytes(payload[0][1])
+            sender_name, sender_addr = parseaddr(_decode_header(msg.get("From", "")))
+            sender = sender_name or sender_addr or "فرستنده نامشخص"
+            subject = _decode_header(msg.get("Subject", "")) or "بدون موضوع"
+            body = _email_body(msg)
+            summaries.append(f"از {sender}، موضوع {subject}. {body[:180]}")
+        respond(f"{len(ids)} ایمیل شامل «{query}» پیدا کردم. " + "؛ ".join(summaries))
+    except (OSError, imaplib.IMAP4.error, TimeoutError, RuntimeError) as exc:
+        respond(f"جست‌وجوی ایمیل ناموفق بود: {exc}")
+    finally:
+        if client is not None:
+            try: client.logout()
+            except Exception: pass
+
 def _email_check(respond: Callable[[str], None]) -> None:
     host = os.environ.get("ADA_EMAIL_IMAP_HOST", "imap.gmail.com")
     user = os.environ.get("ADA_EMAIL_USER", "")
@@ -480,6 +640,31 @@ def handle(command: str, respond: Callable[[str], None] | None = None) -> str | 
     if result is not None: return result
     result = _agenda(command)
     if result is not None: return result
+    global _EMAIL_MARK_PENDING
+    if _EMAIL_MARK_PENDING:
+        if any(x in command for x in ("بله", "آره", "تایید", "تأیید", "انجام بده", "تایید می کنم")):
+            _EMAIL_MARK_PENDING = False
+            if respond:
+                threading.Thread(target=_email_mark_all, args=(respond,), name="ada-email-mark-read", daemon=True).start()
+                return "باشه؛ دارم همه ایمیل‌های خوانده‌نشده صندوق ورودی رو خوانده‌شده می‌کنم."
+            return "برای این کار حالت زنده باید فعال باشد."
+        if any(x in command for x in ("نه", "لغو", "بیخیال", "بی خیال")):
+            _EMAIL_MARK_PENDING = False
+            return "عملیات لغو شد."
+        return "برای علامت‌گذاری همه ایمیل‌ها بگو بله یا لغو."
+
+    if any(x in command for x in ("همه ایمیل ها رو خوانده شده", "همه ایمیل ها را خوانده شده",
+                                  "ایمیل ها رو خوانده شده کن", "همه ایمیل ها رو بخونده شده")):
+        _EMAIL_MARK_PENDING = True
+        return "این کار وضعیت همه ایمیل‌های خوانده‌نشده صندوق ورودی رو تغییر می‌ده. مطمئنی؟ بگو بله یا لغو."
+
+    search_match = re.search(r"(?:ایمیل|ایمیل ها|ایمیل‌های) (?:درباره|حاوی|با عبارت|شامل) (.+)$", command)
+    if search_match:
+        query = search_match.group(1).strip().strip('"')
+        if respond and query:
+            threading.Thread(target=_email_search, args=(query, respond), name="ada-email-search", daemon=True).start()
+            return f"دارم ایمیل‌های شامل «{query}» رو جست‌وجو می‌کنم."
+        return "برای جست‌وجوی ایمیل باید حالت زنده فعال باشد."
     if any(x in command for x in ("ایمیل جدید", "ایمیل هام رو چک", "ایمیل ها رو بررسی", "ایمیل های من", "صندوق ایمیل")):
         if respond:
             threading.Thread(target=_email_check, args=(respond,), name="ada-email-check", daemon=True).start()
