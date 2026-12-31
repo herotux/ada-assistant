@@ -588,7 +588,7 @@ def _live_output_loop(process, stop_event: threading.Event,
 
         # ASR may end a wake turn without emitting words. Keep the wake
         # event alive so the captured speaker audio can still be verified.
-        match = re.search(r"(?:^|\\s)(آدا|آداب)(?=\\s|$)", command)
+        match = re.search(r"(?:^|\s)(آدا|آداب)(?=\s|$)", command)
         is_wake = match is not None or wake_signal.is_set()
         if not command and not is_wake:
             return
