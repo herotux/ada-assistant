@@ -155,6 +155,12 @@ class WakeWordDetector:
         recent_audio = np.concatenate(tuple(self.audio_history))
         segments = _utterance_features(recent_audio)
         if not segments:
+            now = time.monotonic()
+            if self.debug and now - self.last_debug_at >= 1.0:
+                rms = float(np.sqrt(np.mean(recent_audio * recent_audio))) if recent_audio.size else 0.0
+                print(f"ADA wake debug: listening rms={rms:.4f} (no speech segment)",
+                      file=sys.stderr, flush=True)
+                self.last_debug_at = now
             return False
         candidate = segments[-1]
         if candidate.shape[0] < 8:
