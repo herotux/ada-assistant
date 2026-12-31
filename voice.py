@@ -616,7 +616,7 @@ def _live_output_loop(process, stop_event: threading.Event) -> None:
         # The final turn still dispatches any command spoken after "آدا".
         if not wake_announced:
             live_text = " ".join(committed + partial).strip()
-            if re.search(r"(?:^|\\s)آدا(?=\\s|$)", normalize(live_text)):
+            if re.search(r"(?:^|\s)آدا(?=\s|$)", normalize(live_text)):
                 wake_announced = True
                 wake_deadline = time.monotonic() + wake_timeout
                 _play_wake_chime()
