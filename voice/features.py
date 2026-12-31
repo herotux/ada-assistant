@@ -208,7 +208,7 @@ def _smart_music(command: str) -> str | None:
         return _start_selected_tracks(tracks, "آهنگ‌های " + mood[0], command)
 
     # Artist/title requests are matched against local filenames and parent folders.
-    artist_match = re.search(r"(?:یه\s+)?آهنگ\s+(?:از\s+)?(.+?)\s+پخش\s+کن$", command)
+    artist_match = re.search(r"(?:یه\s+)?آهنگ\s+(?:از\s+)?(.+?)(?:\s+رو)?\s+پخش\s+کن$", command)
     title_match = re.search(r"(?:آهنگ\s+)?(.+?)\s+(?:رو\s+)?پخش\s+کن$", command)
     query = None
     if artist_match:
