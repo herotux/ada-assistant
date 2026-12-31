@@ -664,17 +664,8 @@ def _live_output_loop(process, stop_event: threading.Event,
                 partial = (_word_texts(event.get("open")) +
                            _word_texts(event.get("tail")))
 
-        # Wake state is activated only after a completed utterance has
-        # passed speaker verification; partial hypotheses never authenticate.
-        # Do not print or expose recognized conversation while asleep.
-        if wake_deadline > time.monotonic():
-            preview = " ".join(committed + partial).strip()
-            if preview and preview != last_preview:
-                shown = "آدا می‌شنود: " + preview
-                sys.stdout.write("\\r" + shown + (" " * max(0, last_width - len(shown))))
-                sys.stdout.flush()
-                last_width = len(shown)
-                last_preview = preview
+        # Never print partial transcripts: the utterance has not yet passed
+        # speaker verification, and unknown voices must remain silent.
 
     if not stop_event.is_set() and (committed or partial):
         text = " ".join(committed + partial).strip()
