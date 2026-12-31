@@ -585,11 +585,13 @@ def _live_output_loop(process, stop_event: threading.Event,
     def dispatch_recognized(text: str) -> None:
         nonlocal wake_deadline
         command = normalize(text)
-        if not command:
-            return
 
-        match = re.search(r"(?:^|\s)(آدا|آداب)(?=\s|$)", command)
+        # ASR may end a wake turn without emitting words. Keep the wake
+        # event alive so the captured speaker audio can still be verified.
+        match = re.search(r"(?:^|\\s)(آدا|آداب)(?=\\s|$)", command)
         is_wake = match is not None or wake_signal.is_set()
+        if not command and not is_wake:
+            return
         if not is_wake and time.monotonic() > wake_deadline:
             return
         wake_signal.clear()
@@ -651,7 +653,7 @@ def _live_output_loop(process, stop_event: threading.Event,
             if last_width:
                 sys.stdout.write("\\r" + (" " * last_width) + "\\r")
                 sys.stdout.flush()
-            if text:
+            if text or wake_signal.is_set():
                 dispatch_recognized(text)
             committed, partial, last_width, last_preview = [], [], 0, ""
             wake_announced = False
