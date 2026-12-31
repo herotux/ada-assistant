@@ -581,12 +581,9 @@ def _live_output_loop(process, stop_event: threading.Event,
     partial: list[str] = []
     last_width = 0
     last_preview = ""
-    wake_deadline = 0.0
-    wake_timeout = max(3.0, float(os.environ.get("ADA_WAKE_TIMEOUT", "12")))
     wake_announced = False
 
     def dispatch_recognized(text: str) -> None:
-        nonlocal wake_deadline
         command = normalize(text)
 
         # ASR may end a wake turn without emitting words. Keep the wake
@@ -596,11 +593,12 @@ def _live_output_loop(process, stop_event: threading.Event,
         if not command and not is_wake:
             return
         if not is_wake:
-            # A command turn consumes the one-shot post-wake listening window,
-            # even when speaker verification rejects the utterance.
+            # The capture loop owns the bounded command window. Ignore stale
+            # recognizer output after that window has closed.
+            if not command_listening.is_set():
+                return
+            # Consume the one-shot window even if speaker verification rejects.
             command_listening.clear()
-        if not is_wake and time.monotonic() > wake_deadline:
-            return
         wake_signal.clear()
 
         # Identify every utterance independently. Unknown, weak, ambiguous,
@@ -634,7 +632,6 @@ def _live_output_loop(process, stop_event: threading.Event,
         if is_wake:
             if match:
                 command = command[match.end():].strip()
-            wake_deadline = time.monotonic() + wake_timeout
             hearing_check = (
                 "صدای من" in command and
                 any(word in command for word in ("شنو", "می شنوی", "می شنو", "می شنوم"))
