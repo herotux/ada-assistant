@@ -21,7 +21,10 @@ jobs:
           python-version: "3.12"
 
       - name: Compile Python sources
-        run: python -m compileall -q dashboard.py voice.py voice
+        run: python -m compileall -q dashboard.py voice.py voice tests
+
+      - name: Run Python tests
+        run: python -m unittest discover -s tests -v
 
       - name: Set up Java
         uses: actions/setup-java@v4
