@@ -1,8 +1,4 @@
-"""Optional OpenWakeWord streaming backend for ADA.
-
-A custom Persian ONNX model must be trained separately and installed at the
-default model path. The legacy detector remains the fallback until then.
-"""
+"""OpenWakeWord streaming backend for ADA using the pretrained Hey Jarvis model."""
 from __future__ import annotations
 
 import os
@@ -18,7 +14,7 @@ FRAME_BYTES = FRAME_SAMPLES * 2
 STATE_DIR = Path(
     os.environ.get("ADA_STATE_DIR", Path.home() / ".local/state/ada")
 ) / "wakeword"
-DEFAULT_MODEL = STATE_DIR / "models" / "ada.onnx"
+DEFAULT_MODEL = STATE_DIR / "models" / "hey_jarvis_v0.1.onnx"
 
 
 def default_model_path() -> Path:
@@ -48,7 +44,7 @@ class OpenWakeWordDetector:
             from openwakeword.model import Model
         except ImportError as exc:
             raise RuntimeError(
-                "کتابخانهٔ openwakeword نصب نیست؛ راهنمای voice/OPENWAKEWORD.md را ببین."
+                "کتابخانهٔ openwakeword نصب نیست؛ نصب‌کننده را دوباره اجرا کن."
             ) from exc
 
         self.threshold = float(threshold)
