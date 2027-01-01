@@ -82,6 +82,16 @@ to make recognition easier: first collect several clean samples and test known
 and unknown speakers in the actual room and microphone setup. A higher threshold
 reduces false accepts but may reject the owner's voice more often.
 
+## Dashboard settings
+
+The authenticated local dashboard exposes runtime controls in `~/.config/ada/settings.json`:
+- Speaker verification on/off, speaker similarity threshold and ambiguity margin.
+- Wake-word sensitivity and command listening timeout.
+- Tiny-Ava voice selection (Mana / Parisa), speed, pitch shift/range, output gain, player and microphone guard interval.
+- Wake phrase template enrollment using the Raspberry Pi microphone.
+
+Disabling speaker verification removes the voice-profile permission gate: anyone within microphone range can issue commands. The dashboard restarts ADA when settings are saved so startup-bound options take effect. The settings file is private (0600) and does not contain dashboard or email passwords.
+
 ## Security boundary
 
 Speaker embeddings are biometric identifiers and should be treated as private.
