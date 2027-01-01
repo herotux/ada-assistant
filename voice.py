@@ -25,6 +25,7 @@ from collections import deque
 from voice.live_state import WakeAudioBuffer as _WakeAudioBuffer
 from voice.live_state import capture_mode as _live_capture_mode
 from voice.live_state import classify_utterance as _classify_utterance
+from voice import phone_audio as _phone_audio
 
 try:
     from voice.tts_tiny_ava import speak as _tts_speak, warmup as _tts_warmup
@@ -780,15 +781,31 @@ def live_main() -> int:
     output_thread.start()
 
     _start_tts_worker()
+    _phone_audio.start_server()
     print("آدا آماده است؛ شنوندهٔ سبکِ «آدا» فعال است. برای توقف Ctrl+C.")
 
     try:
         assert recorder.stdout is not None and recognizer.stdin is not None
         frame_bytes = 640 * 4  # 40 ms, mono float32 at 16 kHz (TinyASR live frame)
+        last_phone_source = False
         while not stop_event.is_set():
-            audio = recorder.stdout.read(frame_bytes)
+            phone_source = _phone_audio.is_active()
+            if phone_source:
+                audio = _phone_audio.read_frame(timeout=0.08)
+                if audio is None:
+                    continue
+            else:
+                audio = recorder.stdout.read(frame_bytes)
             if not audio:
                 break
+            if phone_source != last_phone_source:
+                # Never combine wake/command audio captured by two different microphones.
+                preroll.clear()
+                with audio_lock:
+                    audio_buffer.clear()
+                if flow_debug:
+                    print("ADA flow: audio source -> " + ("phone" if phone_source else "raspberry-pi"), file=sys.stderr, flush=True)
+                last_phone_source = phone_source
             # Idle mode runs only the lightweight local wake detector. TinyASR
             # receives silence until the wake word is found, then gets the
             # buffered pre-roll plus live audio for this single interaction.
