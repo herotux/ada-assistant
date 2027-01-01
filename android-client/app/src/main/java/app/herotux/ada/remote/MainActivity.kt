@@ -53,7 +53,7 @@ class MainActivity : Activity() {
         installCrashHandler()
         super.onCreate(savedInstanceState)
         nsd = getSystemService(NSD_SERVICE) as NsdManager
-        addLog("برنامه اجرا شد؛ نسخه 0.1.1")
+        addLog("برنامه اجرا شد؛ نسخه ${BuildConfig.VERSION_NAME}")
         buildUi()
     }
 
@@ -68,7 +68,7 @@ class MainActivity : Activity() {
                     appendLine("Thread: ${thread.name}")
                     appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
                     appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
-                    appendLine("App version: 0.1.1")
+                    appendLine("App version: ${BuildConfig.VERSION_NAME}")
                     appendLine()
                     appendLine("Exception:")
                     appendLine(error.stackTraceToString())
@@ -128,16 +128,27 @@ class MainActivity : Activity() {
             text = "گزارش خرابی و عیب‌یابی"
             setOnClickListener { showDiagnostics() }
         }
-        manualAddress = EditText(this).apply {
-            hint = "آدرس رزبری؛ مثلاً 10.21.179.91:8765"
+        val manualLabel = TextView(this).apply {
+            text = "اتصال مستقیم به رزبری‌پای"
             textSize = 14f
+            setTextColor(Color.rgb(94, 234, 212))
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        }
+        manualAddress = EditText(this).apply {
+            hint = "مثلاً 10.21.179.91:8765"
+            textSize = 16f
             setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            textDirection = View.TEXT_DIRECTION_LTR
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.rgb(145, 158, 180))
-            setPadding(dp(12), dp(4), dp(12), dp(4))
+            setHintTextColor(Color.rgb(180, 190, 208))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setBackgroundColor(Color.rgb(28, 39, 59))
         }
         manualConnect = Button(this).apply {
-            text = "اتصال با آدرس"
+            text = "اتصال با آدرس واردشده"
+            isAllCaps = false
             setOnClickListener { connectToManualAddress() }
         }
         webContainer = FrameLayout(this).apply { visibility = View.GONE }
@@ -145,8 +156,9 @@ class MainActivity : Activity() {
         root.addView(title, LinearLayout.LayoutParams(-1, dp(52)))
         root.addView(status, LinearLayout.LayoutParams(-1, dp(48)))
         root.addView(detail, LinearLayout.LayoutParams(-1, dp(54)))
-        root.addView(manualAddress, LinearLayout.LayoutParams(-1, dp(52)))
-        root.addView(manualConnect, LinearLayout.LayoutParams(-1, dp(46)))
+        root.addView(manualLabel, LinearLayout.LayoutParams(-1, dp(30)))
+        root.addView(manualAddress, LinearLayout.LayoutParams(-1, dp(54)))
+        root.addView(manualConnect, LinearLayout.LayoutParams(-1, dp(50)))
         root.addView(progress, LinearLayout.LayoutParams(dp(40), dp(40)))
         root.addView(retry, LinearLayout.LayoutParams(-1, dp(48)))
         root.addView(report, LinearLayout.LayoutParams(-1, dp(48)))
@@ -252,6 +264,8 @@ class MainActivity : Activity() {
             showError("شماره پورت باید بین 1 تا 65535 باشد.")
             return
         }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putString(KEY_SERVER_ADDRESS, "$host:$port").apply()
         stopDiscovery()
         dashboardHost = host
         dashboardUrl = "http://$host:$port/"
@@ -435,7 +449,7 @@ class MainActivity : Activity() {
         val crashText = lastCrash ?: if (crashFile.exists()) crashFile.readText() else null
         val text = buildString {
             appendLine("گزارش عیب‌یابی دستیار آدا")
-            appendLine("نسخه برنامه: 0.1.1")
+            appendLine("نسخه برنامه: ${BuildConfig.VERSION_NAME}")
             appendLine("اندروید: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine("دستگاه: ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine("آدرس داشبورد: ${dashboardUrl ?: "هنوز متصل نشده"}")
@@ -485,6 +499,7 @@ class MainActivity : Activity() {
         private const val PREFS = "ada_diagnostics"
         private const val KEY_LAST_CRASH = "last_crash"
         private const val KEY_DIAGNOSTICS = "diagnostic_logs"
+        private const val KEY_SERVER_ADDRESS = "server_address"
         private const val CRASH_FILE = "last-crash-report.txt"
     }
 }
