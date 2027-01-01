@@ -288,7 +288,8 @@ class TinyAvaTTS:
         # Use MPV for TTS as well as music. MPV follows the system's
         # default PipeWire/PulseAudio sink and handles device-format conversion
         # (including 24 kHz mono WAV -> the active output profile) consistently.
-        player_name = _settings.load_settings().get("tts_player", os.environ.get("ADA_TTS_PLAYER", "mpv"))\n        player = shutil_which(player_name)
+        player_name = _settings.load_settings().get("tts_player", os.environ.get("ADA_TTS_PLAYER", "mpv"))
+        player = shutil_which(player_name)
         if not player:
             player = shutil_which("pw-play")
         if not player:
