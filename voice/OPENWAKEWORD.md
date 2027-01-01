@@ -14,24 +14,41 @@ activates this backend when a custom model is installed.
 Use the local trainer project:
 https://github.com/JeezLuis/wakeword-trainer
 
-It exports a standard ONNX model compatible with openWakeWord and supports
-multilingual Piper voices plus recordings from the target microphone. The trainer
-requires Node.js 24+, about 4 GB of free disk, and several hours of CPU time for a
-full model. It can run without a GPU.
+ADA includes a starting configuration at
+`voice/ada-wakeword-training.json`. Copy it to the trainer's
+`configs/ada_fa.json` file. It uses Persian near-miss negatives such as «خمیر»,
+«آقا» and «آها», ordinary Persian sentences, and available Piper Farsi voice IDs.
+The trainer supports local ONNX export, user recordings, and noisy-room
+augmentation. It requires Node.js 24+, about 4 GB of free disk, and several hours
+of CPU time for a full model; no GPU or cloud account is required.
 
-Recommended training setup:
-- Phrase: آدا
-- Language: fa (if a Persian Piper voice is available in the trainer's voice list)
-- Add near-miss negatives, especially «خمیر», «آقا», «آها», «سلام» and ordinary
-  Persian sentences.
-- Record approximately 30 natural takes of «آدا» and 20 negative utterances.
-- Include samples recorded through the same phone microphone and room conditions
-  used in normal operation.
-- Review the trainer's false alarms/hour report before deploying the model.
+On the training computer:
 
-If the trainer does not offer a Persian voice, do not silently choose an English
-voice. Use recorded Persian positives and negatives, and verify the generated
-dataset pronunciation before training.
+```bash
+git clone https://github.com/JeezLuis/wakeword-trainer.git
+cd wakeword-trainer
+npm install
+npm run setup
+```
+
+Copy ADA's config into `configs/ada_fa.json`, then run:
+
+```bash
+npm run generate -- --config configs/ada_fa.json
+npm run features -- --config configs/ada_fa.json
+npm run train -- --config configs/ada_fa.json
+```
+
+Before a full training run, use the trainer UI (`npm start`) to listen to the
+Persian Piper pronunciations and confirm that «آدا» sounds natural. If one of
+the configured Persian voices is unavailable, remove that voice from the config
+or use recorded Persian samples; never substitute an English voice. Record
+approximately 30 natural takes of «آدا» and 20 negative utterances through the
+same phone microphone and room conditions used in normal operation.
+
+Review the generated false-alarms-per-hour report. Add every false-triggering
+word (especially «خمیر») to the adversarial list and retrain if needed. Do not
+deploy a model that still activates on ordinary Persian speech.
 
 ## Install runtime on Raspberry Pi
 
