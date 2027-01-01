@@ -88,6 +88,7 @@ button,input{font:inherit}.shell{max-width:1180px;margin:auto;padding:22px 24px 
   <div class="setting"><label for="ttsVolume">بلندی صدای پاسخ <span class="setting-value" id="ttsVolumeValue"></span></label><input id="ttsVolume" type="range" min="0.20" max="1.50" step="0.05"></div>
   <div class="setting"><label for="ttsGuard">مکث پس از پاسخ (ثانیه) <span class="setting-value" id="ttsGuardValue"></span></label><input id="ttsGuard" type="range" min="0.10" max="2" step="0.05"></div>
  </div>
+ <div class="setting" style="margin-top:12px"><label for="wakePhrase">عبارت بیدارباش جدید</label><input id="wakePhrase" type="text" maxlength="32" value="آدا" style="width:100%;margin-top:10px;background:#081120;color:white;border:1px solid #34445e;border-radius:9px;padding:10px"><small>برای ثبت نمونه جدید، چند بار این عبارت را در ۷ ثانیه تکرار کن. ضبط از میکروفون خود رزبری‌پای انجام می‌شود؛ هنگام ضبط، آدا موقتاً متوقف می‌شود.</small><button class="btn secondary" style="margin-top:10px" onclick="enrollWakePhrase()">ضبط و ثبت عبارت بیدارباش</button></div>
  <div class="warning-note">تغییر تنظیمات هنگام اجرای آدا باعث راه‌اندازی مجدد سرویس می‌شود تا همه گزینه‌ها اعمال شوند. خاموش کردن تأیید هویت، امنیت فرمان‌های صوتی را کاهش می‌دهد.</div>
  <div class="settings-actions"><button class="btn primary" onclick="saveSettings()">ذخیره و اعمال تنظیمات</button><button class="btn secondary" onclick="loadSettings()">بازخوانی</button></div>
 </section>
@@ -113,6 +114,7 @@ function updateSettingLabels(){for(const [id,entry] of Object.entries(settingFie
 for(const id of Object.keys(settingFields))$(id).addEventListener('input',updateSettingLabels);
 async function loadSettings(){try{const data=await api('/api/settings');const x=data.settings;$('speakerVerification').checked=x.speaker_verification_enabled;$('ttsEnabled').checked=x.tts_enabled;$('ttsVoice').value=x.tts_voice;$('ttsPlayer').value=x.tts_player;for(const [id,entry] of Object.entries(settingFields))$(id).value=x[entry[0]];updateSettingLabels()}catch(e){toast(e.message)}}
 async function saveSettings(){const data={speaker_verification_enabled:$('speakerVerification').checked,tts_enabled:$('ttsEnabled').checked,tts_voice:$('ttsVoice').value,tts_player:$('ttsPlayer').value};for(const [id,entry] of Object.entries(settingFields))data[entry[0]]=Number($(id).value);try{const result=await api('/api/settings','POST',data);toast(result.message);await refresh();await loadSettings()}catch(e){toast(e.message)}}
+async function enrollWakePhrase(){const phrase=$('wakePhrase').value.trim();if(!phrase||phrase.length>32){toast('عبارت باید بین ۱ تا ۳۲ نویسه باشد.');return}if(!confirm('آدا موقتاً متوقف می‌شود و میکروفون رزبری‌پای ۷ ثانیه ضبط می‌کند. آماده‌ای؟'))return;try{const result=await api('/api/wakeword/enroll','POST',{phrase});toast(result.message);await refresh()}catch(e){toast(e.message)}}
 initializeAuth().then(()=>{if(password)loadSettings()}).catch(e=>toast(e.message));
 setInterval(()=>{if(password)refresh().catch(e=>{if(e.message.includes('رمز')){$('auth').classList.remove('hidden');password='';localStorage.removeItem('ada-dashboard-password')}})},1500);
 </script>
@@ -322,6 +324,34 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"ok": True, "message": "رمز ثبت شد."})
             return
         if not self._authorized():
+            return
+        if path == "/api/wakeword/enroll":
+            phrase = str(self._read_json().get("phrase", "آدا")).strip()
+            if not phrase or len(phrase) > 32:
+                self._json(400, {"error": "عبارت بیدارباش باید بین ۱ تا ۳۲ نویسه باشد."})
+                return
+            was_running = CONTROLLER.status()["running"]
+            if was_running:
+                CONTROLLER.stop()
+            python = ROOT / ".venv/bin/python"
+            executable = str(python if python.is_file() else Path(sys.executable))
+            try:
+                result = subprocess.run(
+                    [executable, str(ROOT / "voice/wakeword.py"), "enroll", "--seconds", "7", "--phrase", phrase],
+                    cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+                )
+                if result.returncode != 0:
+                    detail = (result.stderr or result.stdout or "ضبط نمونه ناموفق بود.").strip()[-700:]
+                    self._json(500, {"error": detail})
+                    return
+                message = "نمونه عبارت بیدارباش ثبت شد."
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                self._json(500, {"error": "ضبط نمونه ناموفق بود: " + str(exc)})
+                return
+            finally:
+                if was_running:
+                    CONTROLLER.start()
+            self._json(200, {"ok": True, "message": message, "output": result.stdout[-700:]})
             return
         if path == "/api/settings":
             try:
