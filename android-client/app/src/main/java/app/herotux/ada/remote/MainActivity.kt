@@ -170,6 +170,7 @@ class MainActivity : Activity() {
 
     private fun createWebView(): WebView {
         return WebView(this).also { view ->
+            view.addJavascriptInterface(AdaConfigBridge(this), "ADAConfig")
             view.settings.javaScriptEnabled = true
             view.settings.domStorageEnabled = true
             view.settings.loadsImagesAutomatically = true
