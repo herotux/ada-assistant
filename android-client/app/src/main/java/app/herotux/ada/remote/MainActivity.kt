@@ -257,6 +257,9 @@ class MainActivity : Activity() {
                 web = fresh
                 webContainer.removeAllViews()
                 webContainer.addView(fresh, FrameLayout.LayoutParams(-1, -1))
+                webContainer.addView(sourceButton, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT, dp(48), Gravity.TOP or Gravity.END
+                ).apply { topMargin = dp(10); marginEnd = dp(10) })
             }
             progress.visibility = View.VISIBLE
             retry.visibility = View.VISIBLE
