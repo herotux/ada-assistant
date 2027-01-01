@@ -579,7 +579,8 @@ def _word_texts(items) -> list[str]:
 def _live_output_loop(process, stop_event: threading.Event,
                       audio_buffer: deque, audio_lock: threading.Lock,
                       wake_signal: threading.Event, asr_active: threading.Event,
-                      command_listening: threading.Event) -> None:
+                      command_listening: threading.Event,
+                      source_changed: threading.Event) -> None:
     committed: list[str] = []
     partial: list[str] = []
     last_width = 0
@@ -664,6 +665,10 @@ def _live_output_loop(process, stop_event: threading.Event,
     for raw_line in process.stdout:
         if stop_event.is_set():
             break
+        if source_changed.is_set():
+            pending_wake_audio.clear()
+            committed, partial = [], []
+            source_changed.clear()
         line = (raw_line.decode("utf-8", errors="replace")
                 if isinstance(raw_line, bytes) else raw_line)
         try:
@@ -768,6 +773,7 @@ def live_main() -> int:
     wake_signal = threading.Event()
     asr_active = threading.Event()
     command_listening = threading.Event()
+    source_changed = threading.Event()
     command_wait_started = None
     command_timeout = max(3.0, float(os.environ.get("ADA_WAKE_TIMEOUT", "12")))
     last_capture_mode = None
@@ -776,7 +782,7 @@ def live_main() -> int:
     output_thread = threading.Thread(
         target=_live_output_loop,
         args=(recognizer, stop_event, audio_buffer, audio_lock, wake_signal, asr_active,
-              command_listening), daemon=True
+              command_listening, source_changed), daemon=True
     )
     output_thread.start()
 
@@ -801,6 +807,13 @@ def live_main() -> int:
             if phone_source != last_phone_source:
                 # Never combine wake/command audio captured by two different microphones.
                 preroll.clear()
+                wake_detector.audio_history.clear()
+                wake_detector.cooldown_until = 0.0
+                wake_signal.clear()
+                asr_active.clear()
+                command_listening.clear()
+                command_wait_started = None
+                source_changed.set()
                 with audio_lock:
                     audio_buffer.clear()
                 if flow_debug:
