@@ -248,8 +248,8 @@ class TinyAvaTTS:
         if not waves:
             return None
         audio = np.concatenate([part for i, part in enumerate(waves) if part.size])
-        self._cache[normalized] = audio.copy()
-        self._cache.move_to_end(normalized)
+        self._cache[cache_key] = audio.copy()
+        self._cache.move_to_end(cache_key)
         while len(self._cache) > self._cache_size:
             self._cache.popitem(last=False)
         return audio
