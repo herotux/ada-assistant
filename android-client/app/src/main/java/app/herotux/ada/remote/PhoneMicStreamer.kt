@@ -44,6 +44,14 @@ class PhoneMicStreamer(
                 val output = BufferedOutputStream(connection.getOutputStream(), 16 * 1024)
                 output.write((password + "\n").toByteArray(Charsets.UTF_8))
                 output.flush()
+                val acknowledgement = ByteArray(3)
+                var received = 0
+                while (received < acknowledgement.size) {
+                    val count = connection.getInputStream().read(acknowledgement, received, acknowledgement.size - received)
+                    if (count < 0) throw IllegalStateException("Dashboard rejected microphone authentication")
+                    received += count
+                }
+                check(String(acknowledgement, Charsets.UTF_8) == "OK\\n") { "Dashboard rejected microphone authentication" }
 
                 val pcm = ShortArray(FRAME_SAMPLES)
                 val bytes = ByteBuffer.allocate(FRAME_SAMPLES * 4).order(ByteOrder.LITTLE_ENDIAN)
