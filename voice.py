@@ -26,6 +26,7 @@ from voice.live_state import WakeAudioBuffer as _WakeAudioBuffer
 from voice.live_state import capture_mode as _live_capture_mode
 from voice.live_state import classify_utterance as _classify_utterance
 from voice import phone_audio as _phone_audio
+from voice import settings as _settings
 
 try:
     from voice.tts_tiny_ava import speak as _tts_speak, warmup as _tts_warmup
@@ -58,7 +59,7 @@ def _tts_worker() -> None:
             # Keep the microphone muted through the playback tail so the
             # recognizer cannot transcribe ADA's own voice or room echo.
             if _TTS_QUEUE.empty():
-                time.sleep(max(0.25, float(os.environ.get("ADA_TTS_MIC_GUARD", "0.45"))))
+                time.sleep(float(_settings.load_settings().get("tts_guard", os.environ.get("ADA_TTS_MIC_GUARD", "0.45"))))
                 with _TTS_QUEUE_LOCK:
                     if _TTS_QUEUE.empty():
                         _TTS_ACTIVE.clear()
@@ -233,7 +234,7 @@ EXIT = {"خروج", "تمام", "پایان", "exit", "quit"}
 def _respond(message: str) -> None:
     print(message)
     spoken = message.removeprefix("آدا:").strip()
-    if _tts_speak is not None and spoken:
+    if _tts_speak is not None and spoken and _settings.load_settings().get("tts_enabled", True):
         _start_tts_worker()
         # Mute ASR before the queued response can reach the speaker.
         with _TTS_QUEUE_LOCK:
@@ -444,13 +445,15 @@ def _weather(city: str = "") -> str:
 
 def execute(text: str, profile_id: str | None = None) -> bool:
     command = normalize(text)
-    if _identity is None or not profile_id:
-        return True
-    permission = ("email_mark_read" if _features is not None
-                  and getattr(_features, "_EMAIL_MARK_PENDING", False)
-                  else _identity.required_permission(command))
-    if not _identity.has_permission(profile_id, permission):
-        return True
+    verification_enabled = _settings.load_settings().get("speaker_verification_enabled", True)
+    if verification_enabled:
+        if _identity is None or not profile_id:
+            return True
+        permission = ("email_mark_read" if _features is not None
+                      and getattr(_features, "_EMAIL_MARK_PENDING", False)
+                      else _identity.required_permission(command))
+        if not _identity.has_permission(profile_id, permission):
+            return True
     print(f"آدا شنید: {text or 'صدای قابل تشخیص نبود'}")
     if command in EXIT:
         # Stop the independent MPV process before shutting down the assistant.
@@ -635,8 +638,12 @@ def _live_output_loop(process, stop_event: threading.Event,
             # even when the user says only "ADA" before the command.
             captured = pending_wake_audio.combine_command(captured)
 
-        # Identify every command before execution. Unknown, weak, ambiguous,
-        # or unavailable recognition is always discarded silently.
+        # Verification can be disabled explicitly in the local settings panel.
+        # When disabled, anyone within microphone range can issue commands.
+        if not _settings.load_settings().get("speaker_verification_enabled", True):
+            if not execute(command, None):
+                stop_event.set()
+            return
         if _identity is None:
             pending_wake_audio.clear()
             return
@@ -720,7 +727,10 @@ def live_main() -> int:
         print("\n".join(missing))
         return 2
 
-    if _identity is None:
+    initial_settings = _settings.load_settings()
+    if not initial_settings.get("speaker_verification_enabled", True):
+        print("آدا: تأیید هویت گوینده خاموش است؛ هر فردی که به میکروفون دسترسی داشته باشد می‌تواند فرمان بدهد.")
+    elif _identity is None:
         print("آدا: ماژول تشخیص هویت در دسترس نیست؛ برای حفظ حریم خصوصی هیچ فرمانی اجرا نمی‌شود.")
     else:
         try:
@@ -736,7 +746,7 @@ def live_main() -> int:
         print("آدا: ماژول تشخیص بیدارباش در دسترس نیست؛ اجرا متوقف شد.")
         return 2
     try:
-        wake_detector = _wakeword.WakeWordDetector()
+        wake_detector = _wakeword.WakeWordDetector(threshold=initial_settings.get("wake_threshold", 0.80))
     except Exception as exc:
         print("آدا: هنوز نمونهٔ بیدارباش ثبت نشده یا قابل خواندن نیست.")
         print("برای ثبت: .venv/bin/python voice/wakeword.py enroll --seconds 7")
@@ -775,7 +785,7 @@ def live_main() -> int:
     command_listening = threading.Event()
     source_changed = threading.Event()
     command_wait_started = None
-    command_timeout = max(3.0, float(os.environ.get("ADA_WAKE_TIMEOUT", "12")))
+    command_timeout = float(initial_settings.get("wake_timeout", os.environ.get("ADA_WAKE_TIMEOUT", "12")) )
     last_capture_mode = None
     flow_debug = os.environ.get("ADA_FLOW_DEBUG", "0") == "1"
     preroll = deque(maxlen=40)  # 1.6 seconds; preserve the wake word and first command syllables
