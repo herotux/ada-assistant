@@ -20,6 +20,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install lightweight Python test dependency
+        run: python -m pip install "numpy>=1.26,<3"
+
       - name: Compile Python sources
         run: python -m compileall -q dashboard.py voice.py voice tests
 
