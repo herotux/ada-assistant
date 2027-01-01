@@ -2,15 +2,25 @@
 
 The responsive Persian dashboard runs on the Raspberry Pi and is designed for desktop and phone browsers on the same trusted local network.
 
-## Start
+## First connection and password
 
-From the repository root:
+Start the dashboard from the repository root:
 
 ```bash
 python3 dashboard.py
 ```
 
-The terminal prints the LAN URL and a random access token. Open the URL on your phone and enter that token. The token is also stored in `~/.config/ada/dashboard.token` with owner-only permissions.
+There is no default password and no generated access token. On the first connection, the dashboard asks you to choose a password (minimum 6 characters). The Raspberry Pi stores only a PBKDF2-HMAC-SHA256 password hash and a random salt in:
+
+```
+~/.config/ada/dashboard-auth.json
+```
+
+The file is created with owner-only permissions. The password can be changed by stopping the dashboard and deleting this file; the next connection will ask you to set a new password.
+
+The Android companion stores the password in its private `ada-config.json` file, encrypted with an AES-GCM key held by Android Keystore. In a regular browser, the password is retained in that browser's local storage.
+
+## Dashboard features
 
 The dashboard uses only Python's standard library. It starts the existing `voice.py` process and provides fixed start, stop, and restart actions. It does not expose a shell or arbitrary command execution.
 
@@ -18,8 +28,7 @@ The dashboard uses only Python's standard library. It starts the existing `voice
 
 - Keep the dashboard on a trusted private network.
 - Do not expose port 8765 to the public internet or configure router port forwarding.
-- The dashboard requires its access token for status and control API requests.
-- To rotate the token, stop the dashboard, remove `~/.config/ada/dashboard.token`, and start the dashboard again. A new token will be generated and printed.
+- Passwords are sent over the local HTTP connection, so use a trusted Wi-Fi network. Do not use this dashboard over public or untrusted networks.
 - Override the bind address or port with `ADA_DASHBOARD_HOST` and `ADA_DASHBOARD_PORT` if needed.
 
 ## Automatic service discovery (Avahi)
@@ -36,8 +45,6 @@ This installs the Avahi service definition for `_http._tcp` on port 8765 (or `AD
 avahi-browse -rt _http._tcp
 ```
 
-The advertisement is DNS-SD discovery metadata; it does not guarantee that every Android browser resolves the `.local` hostname. Chrome's `DNS_PROBE_FINISHED_NXDOMAIN` is a hostname-resolution issue, separate from whether the dashboard is reachable by IP. A future ADA Android client can use Android Network Service Discovery (NSD) to discover this service without asking the user to enter an IP or port.
-
 ## Live diagnostics
 
-The dashboard launches the voice assistant with `ADA_FLOW_DEBUG=1` and `ADA_ASR_DEBUG=1`, then displays the process output as a rolling activity log. These diagnostics are useful for identifying whether the wake listener, command capture, or ASR session is active. The dashboard does not display recognized private speech transcripts.
+The dashboard launches the voice assistant with `ADA_FLOW_DEBUG=1` and `ADA_ASR_DEBUG=1`, then displays the process output as a rolling activity log. It does not display recognized private speech transcripts.
