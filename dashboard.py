@@ -347,18 +347,18 @@ class PhoneAudioRelay:
         try:
             client.settimeout(5.0)
             credential = bytearray()
-            while len(credential) <= 257 and b"\\n" not in credential:
+            while len(credential) <= 257 and b"\n" not in credential:
                 part = client.recv(1)
                 if not part:
                     return
                 credential.extend(part)
-            if len(credential) > 257 or b"\\n" not in credential:
+            if len(credential) > 257 or b"\n" not in credential:
                 return
-            password = bytes(credential).split(b"\\n", 1)[0].decode("utf-8", errors="strict")
+            password = bytes(credential).split(b"\n", 1)[0].decode("utf-8", errors="strict")
             if not verify_password(password):
                 return
             upstream = socket.create_connection(("127.0.0.1", 8767), timeout=3.0)
-            client.sendall(b"OK\\n")
+            client.sendall(b"OK\n")
             client.settimeout(None)
             upstream.settimeout(None)
             print(f"ADA phone microphone connected: {address[0]}", flush=True)
