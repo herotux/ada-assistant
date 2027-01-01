@@ -30,8 +30,10 @@ jobs:
       - name: Checkout trainer
         run: git clone --depth 1 https://github.com/JeezLuis/wakeword-trainer.git trainer
 
-      - name: Install trainer dependencies
+      - name: Install trainer dependencies (CPU execution provider)
         working-directory: trainer
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
         run: npm install --no-audit --no-fund
 
       - name: Validate and install ADA training config
