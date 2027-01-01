@@ -20,6 +20,11 @@ try:
 except ImportError:
     _wakeword = None
 
+try:
+    from voice import openwakeword_backend as _openwakeword_backend
+except ImportError:
+    _openwakeword_backend = None
+
 from collections import deque
 
 from voice.live_state import WakeAudioBuffer as _WakeAudioBuffer
@@ -745,13 +750,32 @@ def live_main() -> int:
     if _wakeword is None:
         print("آدا: ماژول تشخیص بیدارباش در دسترس نیست؛ اجرا متوقف شد.")
         return 2
-    try:
-        wake_detector = _wakeword.WakeWordDetector(threshold=initial_settings.get("wake_threshold", 0.80))
-    except Exception as exc:
-        print("آدا: هنوز نمونهٔ بیدارباش ثبت نشده یا قابل خواندن نیست.")
-        print("برای ثبت: .venv/bin/python voice/wakeword.py enroll --seconds 7")
-        print(f"جزئیات: {exc}")
-        return 2
+    wake_model_path = (
+        _openwakeword_backend.default_model_path()
+        if _openwakeword_backend is not None else None
+    )
+    if wake_model_path is not None and wake_model_path.is_file():
+        try:
+            wake_detector = _openwakeword_backend.OpenWakeWordDetector(
+                model_path=wake_model_path,
+                threshold=initial_settings.get("openwakeword_threshold", 0.50),
+            )
+            print("آدا: موتور بیدارباش OpenWakeWord فعال است.")
+        except Exception as exc:
+            print("آدا: مدل OpenWakeWord موجود است اما بارگذاری آن ناموفق بود؛ اجرا متوقف شد.")
+            print(f"جزئیات: {type(exc).__name__}: {exc}")
+            return 2
+    else:
+        try:
+            wake_detector = _wakeword.WakeWordDetector(
+                threshold=initial_settings.get("wake_threshold", 0.80)
+            )
+            print("آدا: موتور بیدارباش نمونه‌ای فعلی فعال است؛ مدل OpenWakeWord نصب نشده.")
+        except Exception as exc:
+            print("آدا: هنوز نمونهٔ بیدارباش ثبت نشده یا قابل خواندن نیست.")
+            print("برای ثبت: .venv/bin/python voice/wakeword.py enroll --seconds 7")
+            print(f"جزئیات: {exc}")
+            return 2
 
     recorder_path = shutil.which("pw-record")
     if not recorder_path:
@@ -817,8 +841,11 @@ def live_main() -> int:
             if phone_source != last_phone_source:
                 # Never combine wake/command audio captured by two different microphones.
                 preroll.clear()
-                wake_detector.audio_history.clear()
-                wake_detector.cooldown_until = 0.0
+                if hasattr(wake_detector, "reset"):
+                    wake_detector.reset()
+                else:
+                    wake_detector.audio_history.clear()
+                    wake_detector.cooldown_until = 0.0
                 wake_signal.clear()
                 asr_active.clear()
                 command_listening.clear()
