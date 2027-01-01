@@ -72,14 +72,17 @@ def _utterance_features(audio: np.ndarray) -> list[np.ndarray]:
     return segments
 
 
-def record_template(seconds: int = 5):
+def record_template(seconds: int = 5, phrase: str = "آدا"):
     if not 3 <= seconds <= 15:
         raise ValueError("مدت ضبط باید بین ۳ تا ۱۵ ثانیه باشد.")
+    phrase = " ".join(str(phrase).strip().split())
+    if not phrase or len(phrase) > 32:
+        raise ValueError("عبارت بیدارباش باید بین ۱ تا ۳۲ نویسه باشد.")
     TEMPLATE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
-    target = TEMPLATE_DIR / f"ada-{int(time.time())}.wav"
+    target = TEMPLATE_DIR / f"wake-{int(time.time())}.wav"
     command = ["pw-record", "--rate", str(RATE), "--channels", "1",
                "--format", "s16", str(target)]
-    print(f"در {seconds} ثانیه، چند بار با لحن طبیعی و فاصله‌های کوتاه بگو «آدا»...")
+    print(f"در {seconds} ثانیه، چند بار با لحن طبیعی و فاصله‌های کوتاه بگو «{phrase}»...")
     proc = subprocess.Popen(command, stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     try:
@@ -192,10 +195,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="ثبت نمونهٔ آفلاین کلمهٔ بیدارباش آدا")
     parser.add_argument("action", choices=("enroll", "list"))
     parser.add_argument("--seconds", type=int, default=7)
+    parser.add_argument("--phrase", default="آدا")
     args = parser.parse_args()
     if args.action == "enroll":
         try:
-            record_template(args.seconds)
+            record_template(args.seconds, args.phrase)
             print("ثبت انجام شد. برای دقت بهتر، چند نمونه در نوبت‌های جداگانه ضبط کن.")
             return 0
         except (OSError, RuntimeError, ValueError) as exc:
