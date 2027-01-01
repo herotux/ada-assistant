@@ -143,6 +143,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
             setTextColor(Color.WHITE)
             setHintTextColor(Color.rgb(180, 190, 208))
+            setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_SERVER_ADDRESS, "").orEmpty())
             setPadding(dp(14), dp(8), dp(14), dp(8))
             setBackgroundColor(Color.rgb(28, 39, 59))
         }
