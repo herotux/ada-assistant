@@ -45,7 +45,10 @@ def classify_utterance(command: str, wake_detected: bool = False) -> tuple[str, 
     if match is not None:
         return "wake", value[match.end():].strip()
     if wake_detected:
-        return "wake", value
+        # The acoustic detector already confirmed the wake word, but ASR may
+        # hallucinate unrelated words from the same audio window. Only an
+        # explicit leading wake phrase may carry a command in this turn.
+        return "wake", ""
     if value:
         return "command", value
     return "empty", ""
