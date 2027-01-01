@@ -12,6 +12,8 @@ import wave
 from collections import OrderedDict
 from pathlib import Path
 
+from voice import settings as _settings
+
 ROOT = Path(__file__).resolve().parents[1]
 MODEL_DIR = ROOT / "third_party" / "tiny-ava"
 SAMPLE_RATE = 24000
@@ -209,9 +211,15 @@ class TinyAvaTTS:
         normalized = self._normalize(text)
         if not normalized:
             return None
-        cached = self._cache.get(normalized)
+        settings = _settings.load_settings()
+        self.voice = settings.get("tts_voice", self.voice)
+        speed = float(settings.get("tts_speed", 1.0))
+        pitch_shift = float(settings.get("tts_pitch_shift", 0.0))
+        pitch_range = float(settings.get("tts_pitch_range", 1.05))
+        cache_key = (normalized, self.voice, speed, pitch_shift, pitch_range)
+        cached = self._cache.get(cache_key)
         if cached is not None:
-            self._cache.move_to_end(normalized)
+            self._cache.move_to_end(cache_key)
             return cached.copy()
         # Split long replies into sentence-sized chunks to limit decoder memory.
         sentences = [s.strip() for s in re.split(r"(?<=[.!؟?…])\s+", normalized) if s.strip()]
@@ -228,9 +236,9 @@ class TinyAvaTTS:
                     "tokens": tokens,
                     "stress": stress,
                     "voice": np.asarray([VOICE_IDS[self.voice]], dtype=np.int64),
-                    "speed": np.asarray([1.0], dtype=np.float32),
-                    "pitch_shift": np.asarray([0.0], dtype=np.float32),
-                    "pitch_range": np.asarray([1.05], dtype=np.float32),
+                    "speed": np.asarray([speed], dtype=np.float32),
+                    "pitch_shift": np.asarray([pitch_shift], dtype=np.float32),
+                    "pitch_range": np.asarray([pitch_range], dtype=np.float32),
                 })[0].reshape(-1).astype(np.float32)
                 peak = float(np.max(np.abs(out))) if out.size else 0.0
                 if peak > 0.99:
@@ -250,7 +258,8 @@ class TinyAvaTTS:
         if audio is None or not len(audio):
             return False
         _, _, _, np = self._sessions
-        pcm = np.clip(audio, -1.0, 1.0)
+        volume = float(_settings.load_settings().get("tts_volume", 1.0))
+        pcm = np.clip(audio * volume, -1.0, 1.0)
         pcm = (pcm * 32767.0).astype("<i2").tobytes()
         with tempfile.NamedTemporaryFile(prefix="ada-tts-", suffix=".wav", delete=False) as tmp:
             path = Path(tmp.name)
@@ -272,12 +281,14 @@ class TinyAvaTTS:
         return True
 
     def speak(self, text: str) -> bool:
+        if not _settings.load_settings().get("tts_enabled", True):
+            return False
         if os.environ.get("ADA_TTS", "1").lower() in {"0", "false", "off", "no"}:
             return False
         # Use MPV for TTS as well as music. MPV follows the system's
         # default PipeWire/PulseAudio sink and handles device-format conversion
         # (including 24 kHz mono WAV -> the active output profile) consistently.
-        player = shutil_which(os.environ.get("ADA_TTS_PLAYER", "mpv"))
+        player_name = _settings.load_settings().get("tts_player", os.environ.get("ADA_TTS_PLAYER", "mpv"))\n        player = shutil_which(player_name)
         if not player:
             player = shutil_which("pw-play")
         if not player:
