@@ -747,9 +747,6 @@ def live_main() -> int:
         except Exception as exc:
             print(f"آدا: خواندن پروفایل‌ها ناموفق بود: {type(exc).__name__}")
 
-    if _wakeword is None:
-        print("آدا: ماژول تشخیص بیدارباش در دسترس نیست؛ اجرا متوقف شد.")
-        return 2
     wake_model_path = (
         _openwakeword_backend.default_model_path()
         if _openwakeword_backend is not None else None
@@ -766,6 +763,9 @@ def live_main() -> int:
             print(f"جزئیات: {type(exc).__name__}: {exc}")
             return 2
     else:
+        if _wakeword is None:
+            print("آدا: هیچ موتور تشخیص بیدارباشی در دسترس نیست؛ اجرا متوقف شد.")
+            return 2
         try:
             wake_detector = _wakeword.WakeWordDetector(
                 threshold=initial_settings.get("wake_threshold", 0.80)
