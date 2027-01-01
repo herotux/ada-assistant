@@ -19,16 +19,18 @@ class AdaConfigBridge(context: Context) {
     private val configFile = File(appContext.filesDir, "ada-config.json")
 
     @JavascriptInterface
-    fun loadPassword(): String = try {
-        if (!configFile.isFile) return ""
-        val data = JSONObject(configFile.readText(Charsets.UTF_8))
-        val iv = Base64.decode(data.getString("iv"), Base64.NO_WRAP)
-        val ciphertext = Base64.decode(data.getString("ciphertext"), Base64.NO_WRAP)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
-        cipher.doFinal(ciphertext).toString(Charsets.UTF_8)
-    } catch (_: Exception) {
-        ""
+    fun loadPassword(): String {
+        return try {
+            if (!configFile.isFile) return ""
+            val data = JSONObject(configFile.readText(Charsets.UTF_8))
+            val iv = Base64.decode(data.getString("iv"), Base64.NO_WRAP)
+            val ciphertext = Base64.decode(data.getString("ciphertext"), Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+            cipher.doFinal(ciphertext).toString(Charsets.UTF_8)
+        } catch (_: Exception) {
+            ""
+        }
     }
 
     @JavascriptInterface
