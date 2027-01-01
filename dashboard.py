@@ -2,6 +2,7 @@
 """ADA local responsive dashboard. Standard-library only; no external dependencies."""
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import os
@@ -22,7 +23,8 @@ HOST = os.environ.get("ADA_DASHBOARD_HOST", "0.0.0.0")
 PORT = int(os.environ.get("ADA_DASHBOARD_PORT", "8765"))
 STATE_DIR = Path(os.environ.get("ADA_STATE_DIR", Path.home() / ".local/state/ada"))
 CONFIG_DIR = Path.home() / ".config/ada"
-TOKEN_FILE = CONFIG_DIR / "dashboard.token"
+AUTH_FILE = CONFIG_DIR / "dashboard-auth.json"
+AUTH_LOCK = threading.RLock()
 MAX_BODY = 4096
 
 HTML = r"""<!doctype html>
@@ -71,41 +73,65 @@ button,input{font:inherit}.shell{max-width:1180px;margin:auto;padding:22px 24px 
 <footer class="footer"><span>ADA · Local-first voice assistant</span><span>اتصال امن محلی · بدون ارسال داده به فضای ابری</span></footer>
 </div>
 <div class="toast" id="toast"></div>
-<div class="auth" id="auth"><div class="auth-card"><h2>ورود به مرکز کنترل</h2><p>رمز دسترسی داشبورد را وارد کن. این رمز هنگام راه‌اندازی داشبورد روی ترمینال رزبری‌پای نمایش داده می‌شود.</p><input id="tokenInput" type="password" placeholder="Dashboard access token" autocomplete="current-password"><button class="btn primary" style="width:100%" onclick="login()">ورود</button></div></div>
+<div class="auth" id="auth"><div class="auth-card"><h2 id="authTitle">تنظیم رمز آدا</h2><p id="authDescription">در اولین اتصال، رمز دلخواهت را تعیین کن.</p><input id="passwordInput" type="password" placeholder="رمز دلخواه" autocomplete="current-password"><button class="btn primary" style="width:100%" onclick="login()">ثبت رمز و ورود</button></div></div>
 <script>
-let token=localStorage.getItem('ada-dashboard-token')||'',lastLogs='',polling=false;
+let password=localStorage.getItem('ada-dashboard-password')||'',lastLogs='',polling=false,authConfigured=false;
 const $=id=>document.getElementById(id);
 function toast(t){$('toast').textContent=t;$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),2300)}
-async function api(path,method='GET'){const r=await fetch(path,{method,headers:{'X-ADA-Token':token,'Content-Type':'application/json'}});if(r.status===401)throw Error('رمز دسترسی نامعتبر است');const d=await r.json();if(!r.ok)throw Error(d.error||'خطای ارتباط');return d}
-function login(){token=$('tokenInput').value.trim();if(!token)return;localStorage.setItem('ada-dashboard-token',token);refresh().then(()=>$('auth').classList.add('hidden')).catch(e=>{localStorage.removeItem('ada-dashboard-token');token='';toast(e.message)})}
+async function api(path,method='GET'){const r=await fetch(path,{method,headers:{'X-ADA-Password':password,'Content-Type':'application/json'}});if(r.status===401)throw Error('رمز واردشده درست نیست');const d=await r.json();if(!r.ok)throw Error(d.error||'خطای ارتباط');return d}
+async function login(){password=$('passwordInput').value.trim();if(password.length<6){toast('رمز باید حداقل ۶ نویسه داشته باشد.');return}try{if(!authConfigured){const r=await fetch('/api/auth/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password})});const d=await r.json();if(!r.ok)throw Error(d.error||'ثبت رمز ناموفق بود');authConfigured=true}await refresh();localStorage.setItem('ada-dashboard-password',password);$('auth').classList.add('hidden');toast('رمز آدا ثبت شد')}catch(e){password='';toast(e.message)}}
+async function initializeAuth(){const r=await fetch('/api/auth/status');const d=await r.json();authConfigured=!!d.configured;$('authTitle').textContent=authConfigured?'ورود به مرکز کنترل':'انتخاب رمز برای آدا';$('authDescription').textContent=authConfigured?'رمز دسترسی آدا را وارد کن.':'هنوز رمزی تنظیم نشده؛ رمز دلخواهت را بساز.';if(password&&authConfigured){try{await refresh();$('auth').classList.add('hidden');return}catch(_){password='';localStorage.removeItem('ada-dashboard-password')}}$('auth').classList.remove('hidden')}
 function faNum(v){return String(v).replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[+d])}
 function setState(id,t,good=false){$(id).textContent=t;$(id).className='state'+(good?' good':'')}
 function render(s){const running=s.running,mode=s.mode||'stopped';$('liveDot').className='dot'+(running?' on':'');$('heroDot').className='dot'+(running?' on':'');$('topStatus').textContent=running?'آدا فعال است':'آدا متوقف است';$('heroEyebrow').textContent=running?'دستیار در حال اجرا':'دستیار خاموش است';$('heroTitle').textContent=running?(mode==='command'?'در حال شنیدن فرمان':mode==='mute'?'در حال پاسخ‌گویی':'منتظر عبارت بیدارباش'):'آدا در حالت توقف است';$('heroSub').textContent=running?'سرویس صوتی روی رزبری‌پای فعال است':'برای فعال‌کردن شنود، دکمه شروع را بزن';$('startBtn').disabled=running;$('stopBtn').disabled=!running;$('restartBtn').disabled=!running;$('uptime').textContent=s.uptime||'۰۰:۰۰:۰۰';$('lastEvent').textContent=s.last_event||'هنوز رویدادی ثبت نشده';$('modeValue').textContent=mode==='command'?'دریافت فرمان':mode==='mute'?'پخش پاسخ':mode==='wake'?'انتظار بیدارباش':'متوقف';$('modeNote').textContent=mode==='command'?'پنجره فرمان باز است':mode==='mute'?'میکروفون موقتاً بی‌صداست':mode==='wake'?'در انتظار «آدا»':'دستیار اجرا نیست';$('asrValue').textContent=running?'فعال':'خاموش';$('identityValue').textContent='محافظت فعال';$('ttsValue').textContent=running?'فعال':'خاموش';setState('micState',running?(mode==='mute'?'موقتاً بی‌صدا':'در حال دریافت'):'خاموش',running);setState('wakeState',running?'فعال':'متوقف',running);setState('asrState',running?'فعال':'متوقف',running);setState('ttsState',running?'آماده':'متوقف',running);setState('idState','محافظت فعال',true);const lines=s.logs||[];const key=lines.join('\n');if(key!==lastLogs){lastLogs=key;$('log').innerHTML=lines.length?lines.map(x=>'<div class="logline">'+escapeHtml(x)+'</div>').join(''):'<div class="empty">هنوز گزارشی دریافت نشده است.</div>';$('log').scrollTop=$('log').scrollHeight}$('logCount').textContent=faNum(lines.length)+' رویداد'}
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function refresh(){if(polling)return;polling=true;try{const s=await api('/api/status');render(s);$('auth').classList.add('hidden')}finally{polling=false}}
 async function action(name){try{const r=await api('/api/'+name,'POST');toast(r.message);await refresh()}catch(e){toast(e.message)}}
-if(token){refresh().catch(()=>$('auth').classList.remove('hidden'))}else{$('auth').classList.remove('hidden')}
-setInterval(()=>{if(token)refresh().catch(e=>{if(e.message.includes('رمز'))$('auth').classList.remove('hidden')})},1500);
+initializeAuth().catch(e=>toast(e.message));
+setInterval(()=>{if(password)refresh().catch(e=>{if(e.message.includes('رمز')){$('auth').classList.remove('hidden');password='';localStorage.removeItem('ada-dashboard-password')}})},1500);
 </script>
 </body></html>"""
 
 
-def load_token() -> str:
+def load_auth() -> dict | None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     try:
-        token = TOKEN_FILE.read_text(encoding="utf-8").strip()
-        if token:
-            return token
-    except OSError:
+        data = json.loads(AUTH_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("salt") and data.get("hash"):
+            return data
+    except (OSError, ValueError, TypeError):
         pass
-    token = secrets.token_urlsafe(24)
-    TOKEN_FILE.write_text(token + "\n", encoding="utf-8")
-    try:
-        TOKEN_FILE.chmod(0o600)
-    except OSError:
-        pass
-    return token
+    return None
 
+
+def save_password(password: str) -> None:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 310_000)
+    payload = {"algorithm": "pbkdf2_sha256", "iterations": 310_000, "salt": salt.hex(), "hash": digest.hex()}
+    temporary = AUTH_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(payload), encoding="utf-8")
+    try:
+        temporary.chmod(0o600)
+    except OSError:
+        pass
+    os.replace(temporary, AUTH_FILE)
+    try:
+        AUTH_FILE.chmod(0o600)
+    except OSError:
+        pass
+
+
+def verify_password(password: str) -> bool:
+    config = load_auth()
+    if not config:
+        return False
+    try:
+        salt = bytes.fromhex(config["salt"])
+        expected = bytes.fromhex(config["hash"])
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, int(config.get("iterations", 310_000)))
+        return hmac.compare_digest(actual, expected)
+    except (ValueError, KeyError, TypeError):
+        return False
 
 class AssistantController:
     def __init__(self) -> None:
@@ -197,7 +223,6 @@ class AssistantController:
 
 
 CONTROLLER = AssistantController()
-TOKEN = load_token()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -215,9 +240,17 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _read_json(self) -> dict:
+        try:
+            length = min(int(self.headers.get("Content-Length", "0")), MAX_BODY)
+            data = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+            return data if isinstance(data, dict) else {}
+        except (ValueError, UnicodeDecodeError):
+            return {}
+
     def _authorized(self) -> bool:
-        supplied = self.headers.get("X-ADA-Token", "")
-        if not hmac.compare_digest(supplied.encode(), TOKEN.encode()):
+        supplied = self.headers.get("X-ADA-Password", "")
+        if not load_auth() or not verify_password(supplied):
             self._json(401, {"error": "رمز دسترسی نامعتبر است."})
             return False
         return True
@@ -233,6 +266,9 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if path == "/api/auth/status":
+            self._json(200, {"configured": load_auth() is not None})
+            return
         if path == "/api/status":
             if self._authorized():
                 self._json(200, CONTROLLER.status())
@@ -240,9 +276,21 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"error": "مسیر پیدا نشد."})
 
     def do_POST(self) -> None:
+        path = urlparse(self.path).path
+        if path == "/api/auth/setup":
+            password = str(self._read_json().get("password", ""))
+            if len(password) < 6 or len(password) > 256:
+                self._json(400, {"error": "رمز باید بین ۶ تا ۲۵۶ نویسه باشد."})
+                return
+            with AUTH_LOCK:
+                if load_auth() is not None:
+                    self._json(409, {"error": "رمز قبلاً تنظیم شده است؛ با همان رمز وارد شو."})
+                    return
+                save_password(password)
+            self._json(200, {"ok": True, "message": "رمز ثبت شد."})
+            return
         if not self._authorized():
             return
-        path = urlparse(self.path).path
         if path == "/api/start":
             ok, message = CONTROLLER.start()
         elif path == "/api/stop":
@@ -281,8 +329,8 @@ def main() -> int:
         print(f"Open on phone: http://{address}:{PORT}")
     if not local_addresses():
         print(f"Open on LAN: http://<RASPBERRY-PI-IP>:{PORT}")
-    print(f"Access token: {TOKEN}")
-    print(f"Token file: {TOKEN_FILE}")
+    print("Password:", "configured" if load_auth() else "not set; set on first connection")
+    print(f"Auth config: {AUTH_FILE}")
     print("Dashboard server ready. Press Ctrl+C to stop.")
     try:
         server.serve_forever(poll_interval=0.5)
