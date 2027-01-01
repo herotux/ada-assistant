@@ -73,7 +73,7 @@ button,input{font:inherit}.shell{max-width:1180px;margin:auto;padding:22px 24px 
 </section>
 <section class="panel" id="commandGuide" style="margin-top:16px">
  <div class="section-title"><h2>راهنمای کامل فرمان‌های آدا</h2><span>نمونه‌های قابل گفتن</span></div>
- <div class="guide-tools"><input id="guideSearch" class="guide-search" type="search" placeholder="جست‌وجوی فرمان یا موضوع…" oninput="filterGuide()"><span class="guide-count" id="guideCount">۳۵ نمونه فرمان</span></div>
+ <div class="guide-tools"><input id="guideSearch" class="guide-search" type="search" placeholder="جست‌وجوی فرمان یا موضوع…" oninput="filterGuide()"><span class="guide-count" id="guideCount">۳۸ نمونه فرمان</span></div>
  <details class="guide-group" open><summary>فرمان‌های عمومی و اطلاعات دستگاه</summary><div class="guide-items">
   <div class="guide-command" data-search="وضعیت سیستم حال سیستم وضعیت رزبری مشخصات سیستم دمای cpu دمای پردازنده"><b>وضعیت سیستم</b><span>«وضعیت سیستم»، «دمای پردازنده» یا «مشخصات سیستم»</span></div>
   <div class="guide-command" data-search="اینترنت اتصال شبکه پینگ"><b>وضعیت اینترنت و شبکه</b><span>«اینترنت وصله؟»، «وضعیت اتصال شبکه» یا «پینگ»</span></div>
