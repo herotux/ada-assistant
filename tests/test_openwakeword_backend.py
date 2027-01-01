@@ -44,11 +44,10 @@ class OpenWakeWordBackendTests(unittest.TestCase):
                 detector = OpenWakeWordDetector(model_path, threshold=0.5)
                 frame_40ms = np.full(640, 0.1, dtype="<f4").tobytes()
 
-                self.assertFalse(detector.process(frame_40ms))
-                self.assertFalse(detector.process(frame_40ms))
-                self.assertFalse(detector.process(frame_40ms))
+                for _ in range(5):
+                    self.assertFalse(detector.process(frame_40ms))
                 self.assertTrue(detector.process(frame_40ms))
-                self.assertEqual(self_frame_sizes, [1280, 1280])
+                self.assertEqual(self_frame_sizes, [1280, 1280, 1280])
 
     def test_missing_model_is_reported(self):
         with self.assertRaises(FileNotFoundError):
