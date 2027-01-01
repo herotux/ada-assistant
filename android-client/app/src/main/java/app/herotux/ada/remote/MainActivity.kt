@@ -15,6 +15,7 @@ import android.view.Gravity
 import android.view.View
 import android.webkit.*
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -35,6 +36,8 @@ class MainActivity : Activity() {
     private lateinit var progress: ProgressBar
     private lateinit var retry: Button
     private lateinit var report: Button
+    private lateinit var manualAddress: EditText
+    private lateinit var manualConnect: Button
     private lateinit var webContainer: FrameLayout
     private var web: WebView? = null
 
@@ -125,11 +128,25 @@ class MainActivity : Activity() {
             text = "گزارش خرابی و عیب‌یابی"
             setOnClickListener { showDiagnostics() }
         }
+        manualAddress = EditText(this).apply {
+            hint = "آدرس رزبری؛ مثلاً 10.21.179.91:8765"
+            textSize = 14f
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(145, 158, 180))
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+        }
+        manualConnect = Button(this).apply {
+            text = "اتصال با آدرس"
+            setOnClickListener { connectToManualAddress() }
+        }
         webContainer = FrameLayout(this).apply { visibility = View.GONE }
 
         root.addView(title, LinearLayout.LayoutParams(-1, dp(52)))
         root.addView(status, LinearLayout.LayoutParams(-1, dp(48)))
         root.addView(detail, LinearLayout.LayoutParams(-1, dp(54)))
+        root.addView(manualAddress, LinearLayout.LayoutParams(-1, dp(52)))
+        root.addView(manualConnect, LinearLayout.LayoutParams(-1, dp(46)))
         root.addView(progress, LinearLayout.LayoutParams(dp(40), dp(40)))
         root.addView(retry, LinearLayout.LayoutParams(-1, dp(48)))
         root.addView(report, LinearLayout.LayoutParams(-1, dp(48)))
@@ -221,6 +238,29 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun connectToManualAddress() {
+        val raw = manualAddress.text.toString().trim()
+        val value = raw.removePrefix("http://").removePrefix("https://").trimEnd('/')
+        val match = Regex("^([A-Za-z0-9._-]+)(?::([0-9]{1,5}))?$").matchEntire(value)
+        if (match == null) {
+            showError("آدرس معتبر نیست. نمونه: 10.21.179.91:8765")
+            return
+        }
+        val host = match.groupValues[1]
+        val port = match.groupValues[2].takeIf { it.isNotBlank() }?.toIntOrNull() ?: 8765
+        if (port !in 1..65535) {
+            showError("شماره پورت باید بین 1 تا 65535 باشد.")
+            return
+        }
+        stopDiscovery()
+        dashboardHost = host
+        dashboardUrl = "http://$host:$port/"
+        addLog("اتصال دستی انتخاب شد: $dashboardUrl")
+        status.text = "در حال اتصال به رزبری‌پای…"
+        detail.text = "$host · پورت $port"
+        openDashboard(dashboardUrl!!)
+    }
+
     private fun retryConnection() {
         addLog("کاربر اتصال دوباره را درخواست کرد")
         val url = dashboardUrl
@@ -271,8 +311,15 @@ class MainActivity : Activity() {
             }
 
             override fun onServiceFound(service: NsdServiceInfo) {
-                if (!service.serviceType.trimEnd('.').equals(SERVICE_TYPE.trimEnd('.'), true)) return
-                if (!service.serviceName.contains("ADA Dashboard", ignoreCase = true)) return
+                addLog("سرویس شبکه دیده شد: name=${service.serviceName}, type=${service.serviceType}")
+                if (!service.serviceType.trimEnd('.').equals(SERVICE_TYPE.trimEnd('.'), true)) {
+                    addLog("نادیده گرفته شد؛ نوع سرویس با HTTP فرق دارد")
+                    return
+                }
+                if (!service.serviceName.contains("ADA Dashboard", ignoreCase = true)) {
+                    addLog("نادیده گرفته شد؛ نام سرویس ADA Dashboard نیست")
+                    return
+                }
                 if (resolving || dashboardUrl != null) return
                 resolving = true
                 status.text = "سرویس آدا پیدا شد؛ در حال اتصال…"
