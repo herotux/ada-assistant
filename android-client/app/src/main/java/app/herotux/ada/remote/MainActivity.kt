@@ -233,9 +233,12 @@ class MainActivity : Activity() {
     }
 
     private fun openDashboard(url: String) {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            runOnUiThread { openDashboard(url) }
+            return
+        }
         try {
-            val current = web
-            if (current == null) {
+            if (web == null) {
                 val fresh = createWebView()
                 web = fresh
                 webContainer.removeAllViews()
@@ -361,10 +364,14 @@ class MainActivity : Activity() {
                             dashboardHost = address.hostAddress
                             dashboardUrl = "http://$host:${info.port}/"
                             addLog("سرویس resolve شد: $dashboardUrl")
-                            status.text = "آدا پیدا شد؛ در حال بازکردن داشبورد…"
-                            detail.text = "${info.serviceName} · ${info.port}"
-                            stopDiscovery()
-                            openDashboard(dashboardUrl!!)
+                            val resolvedUrl = dashboardUrl!!
+                            addLog("تحویل اتصال به نخ اصلی رابط کاربری")
+                            runOnUiThread {
+                                status.text = "آدا پیدا شد؛ در حال بازکردن داشبورد…"
+                                detail.text = "${info.serviceName} · ${info.port}"
+                                stopDiscovery()
+                                openDashboard(resolvedUrl)
+                            }
                         }
                     })
                 } catch (error: Exception) {
