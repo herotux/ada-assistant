@@ -1,23 +1,31 @@
 package app.herotux.ada.remote
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
-import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.webkit.*
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
+import java.io.File
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : Activity() {
     private lateinit var nsd: NsdManager
@@ -26,7 +34,9 @@ class MainActivity : Activity() {
     private lateinit var detail: TextView
     private lateinit var progress: ProgressBar
     private lateinit var retry: Button
-    private lateinit var web: WebView
+    private lateinit var report: Button
+    private lateinit var webContainer: FrameLayout
+    private var web: WebView? = null
 
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private var discovering = false
@@ -34,23 +44,63 @@ class MainActivity : Activity() {
     private var dashboardUrl: String? = null
     private var dashboardHost: String? = null
     private var resumed = false
+    private val diagnostics = ArrayDeque<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installCrashHandler()
         super.onCreate(savedInstanceState)
         nsd = getSystemService(NSD_SERVICE) as NsdManager
+        addLog("برنامه اجرا شد؛ نسخه 0.1.1")
         buildUi()
+    }
+
+    private fun installCrashHandler() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try {
+                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+                val reportText = buildString {
+                    appendLine("ADA Android crash report")
+                    appendLine("Time: $stamp")
+                    appendLine("Thread: ${thread.name}")
+                    appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                    appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+                    appendLine("App version: 0.1.1")
+                    appendLine()
+                    appendLine("Exception:")
+                    appendLine(error.stackTraceToString())
+                }
+                File(filesDir, CRASH_FILE).writeText(reportText, Charsets.UTF_8)
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString(KEY_LAST_CRASH, reportText).apply()
+            } catch (_: Throwable) {
+            }
+            if (previous != null) previous.uncaughtException(thread, error)
+            else {
+                android.os.Process.killProcess(android.os.Process.myPid())
+                kotlin.system.exitProcess(10)
+            }
+        }
+    }
+
+    private fun addLog(message: String) {
+        val stamp = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        diagnostics.addLast("$stamp  $message")
+        while (diagnostics.size > 80) diagnostics.removeFirst()
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putString(KEY_DIAGNOSTICS, diagnostics.joinToString("\n")).apply()
     }
 
     private fun buildUi() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(22), dp(28), dp(22), dp(18))
+            setPadding(dp(18), dp(20), dp(18), dp(14))
             setBackgroundColor(Color.rgb(9, 14, 27))
         }
         val title = TextView(this).apply {
             text = "آدا"
-            textSize = 30f
+            textSize = 29f
             setTextColor(Color.rgb(94, 234, 212))
             gravity = Gravity.CENTER
         }
@@ -68,42 +118,121 @@ class MainActivity : Activity() {
         }
         progress = ProgressBar(this)
         retry = Button(this).apply {
-            text = "جست‌وجوی دوباره"
-            setOnClickListener {
-                dashboardUrl = null
-                dashboardHost = null
-                web.visibility = View.GONE
-                showDiscovery()
-                startDiscovery()
-            }
+            text = "اتصال دوباره"
+            setOnClickListener { retryConnection() }
         }
-        web = WebView(this).apply {
-            visibility = View.GONE
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.loadsImagesAutomatically = true
-            webViewClient = object : WebViewClient() {
+        report = Button(this).apply {
+            text = "گزارش خرابی و عیب‌یابی"
+            setOnClickListener { showDiagnostics() }
+        }
+        webContainer = FrameLayout(this).apply { visibility = View.GONE }
+
+        root.addView(title, LinearLayout.LayoutParams(-1, dp(52)))
+        root.addView(status, LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(detail, LinearLayout.LayoutParams(-1, dp(54)))
+        root.addView(progress, LinearLayout.LayoutParams(dp(40), dp(40)))
+        root.addView(retry, LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(report, LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(webContainer, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+        addLog("رابط کاربری ساخته شد")
+    }
+
+    private fun createWebView(): WebView {
+        return WebView(this).also { view ->
+            view.settings.javaScriptEnabled = true
+            view.settings.domStorageEnabled = true
+            view.settings.loadsImagesAutomatically = true
+            view.settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            view.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val uri = request.url
                     val allowedHost = dashboardHost
-                    if (uri.scheme == "http" && uri.host == allowedHost) return false
-                    if (uri.scheme == "https" && uri.host == allowedHost) return false
+                    if ((uri.scheme == "http" || uri.scheme == "https") && uri.host == allowedHost) return false
                     if (uri.scheme == "http" || uri.scheme == "https") {
-                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        } catch (error: Exception) {
+                            addLog("بازکردن لینک خارجی ناموفق: ${error.javaClass.simpleName}: ${error.message}")
+                            showError("امکان بازکردن لینک خارجی وجود ندارد.")
+                        }
                         return true
                     }
                     return true
                 }
-            }
-        }
 
-        root.addView(title, LinearLayout.LayoutParams(-1, dp(56)))
-        root.addView(status, LinearLayout.LayoutParams(-1, dp(54)))
-        root.addView(detail, LinearLayout.LayoutParams(-1, dp(58)))
-        root.addView(progress, LinearLayout.LayoutParams(dp(42), dp(42)))
-        root.addView(retry, LinearLayout.LayoutParams(-1, dp(52)))
-        root.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
-        setContentView(root)
+                override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                    addLog("شروع بارگذاری داشبورد: $url")
+                    status.text = "در حال باز کردن داشبورد آدا…"
+                    progress.visibility = View.VISIBLE
+                }
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    addLog("داشبورد بارگذاری شد")
+                    status.text = "به دستیار آدا متصل شدی"
+                    detail.text = "داشبورد آماده استفاده است."
+                    progress.visibility = View.GONE
+                    retry.visibility = View.GONE
+                }
+
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                    if (request.isForMainFrame) {
+                        val message = "WebView error ${error.errorCode}: ${error.description}"
+                        addLog(message)
+                        showError("داشبورد باز نشد: ${error.description}")
+                    }
+                }
+
+                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                    if (request.isForMainFrame) addLog("HTTP ${response.statusCode} هنگام بارگذاری داشبورد")
+                }
+
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    addLog("WebView renderer متوقف شد؛ crashed=${detail.didCrash()}, priority=${detail.rendererPriorityAtExit()}")
+                    if (web === view) {
+                        webContainer.removeView(view)
+                        web = null
+                    }
+                    try { view.destroy() } catch (_: Exception) {}
+                    showError("موتور نمایش صفحه متوقف شد. برنامه باز می‌ماند؛ اتصال دوباره را بزن.")
+                    return true
+                }
+            }
+            webChromeClient = WebChromeClient()
+        }
+    }
+
+    private fun openDashboard(url: String) {
+        try {
+            val current = web
+            if (current == null) {
+                val fresh = createWebView()
+                web = fresh
+                webContainer.removeAllViews()
+                webContainer.addView(fresh, FrameLayout.LayoutParams(-1, -1))
+            }
+            progress.visibility = View.VISIBLE
+            retry.visibility = View.VISIBLE
+            webContainer.visibility = View.VISIBLE
+            web?.loadUrl(url)
+        } catch (error: Throwable) {
+            addLog("خطا در ساخت/بازکردن WebView: ${error.stackTraceToString()}")
+            showError("خطا در بازکردن صفحه: ${error.javaClass.simpleName}")
+        }
+    }
+
+    private fun retryConnection() {
+        addLog("کاربر اتصال دوباره را درخواست کرد")
+        val url = dashboardUrl
+        if (url != null) {
+            if (web == null) openDashboard(url) else {
+                progress.visibility = View.VISIBLE
+                web?.reload()
+            }
+        } else {
+            showDiscovery()
+            startDiscovery()
+        }
     }
 
     override fun onResume() {
@@ -120,7 +249,12 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         stopDiscovery()
-        web.destroy()
+        web?.let {
+            webContainer.removeView(it)
+            it.stopLoading()
+            it.destroy()
+        }
+        web = null
         super.onDestroy()
     }
 
@@ -128,82 +262,88 @@ class MainActivity : Activity() {
         if (!resumed || discovering || dashboardUrl != null) return
         resolving = false
         showDiscovery()
+        addLog("جست‌وجوی سرویس شبکه شروع شد")
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) {
                 discovering = true
                 status.text = "در حال پیدا کردن رزبری‌پای…"
+                addLog("کشف سرویس شروع شد")
             }
 
             override fun onServiceFound(service: NsdServiceInfo) {
-                if (service.serviceType.trimEnd('.') != SERVICE_TYPE.trimEnd('.')) return
+                if (!service.serviceType.trimEnd('.').equals(SERVICE_TYPE.trimEnd('.'), true)) return
                 if (!service.serviceName.contains("ADA Dashboard", ignoreCase = true)) return
                 if (resolving || dashboardUrl != null) return
                 resolving = true
                 status.text = "سرویس آدا پیدا شد؛ در حال اتصال…"
+                addLog("سرویس پیدا شد: ${service.serviceName}")
                 try {
                     @Suppress("DEPRECATION")
                     nsd.resolveService(service, object : NsdManager.ResolveListener {
                         override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
                             resolving = false
-                            detail.text = "اتصال به سرویس ناموفق بود. دوباره جست‌وجو کن."
+                            addLog("Resolve ناموفق؛ کد خطا: $errorCode")
+                            showError("دریافت نشانی آدا ناموفق بود؛ دوباره تلاش کن.")
                         }
 
                         override fun onServiceResolved(info: NsdServiceInfo) {
                             val address = chooseAddress(info.host)
                             if (address == null || info.port <= 0) {
                                 resolving = false
-                                detail.text = "آدرس معتبر برای داشبورد دریافت نشد."
+                                addLog("نشانی سرویس نامعتبر بود")
+                                showError("آدرس معتبر برای داشبورد دریافت نشد.")
                                 return
                             }
                             val host = if (address is Inet4Address) address.hostAddress
                                 else "[${address.hostAddress}]"
                             dashboardHost = address.hostAddress
                             dashboardUrl = "http://$host:${info.port}/"
-                            status.text = "به دستیار آدا متصل شدی"
+                            addLog("سرویس resolve شد: $dashboardUrl")
+                            status.text = "آدا پیدا شد؛ در حال بازکردن داشبورد…"
                             detail.text = "${info.serviceName} · ${info.port}"
-                            progress.visibility = View.GONE
-                            retry.visibility = View.GONE
-                            web.visibility = View.VISIBLE
-                            web.loadUrl(dashboardUrl!!)
                             stopDiscovery()
+                            openDashboard(dashboardUrl!!)
                         }
                     })
-                } catch (_: Exception) {
+                } catch (error: Exception) {
                     resolving = false
-                    detail.text = "خطا در دریافت نشانی سرویس."
+                    addLog("استثنا در resolve: ${error.javaClass.simpleName}: ${error.message}")
+                    showError("خطا در دریافت نشانی سرویس.")
                 }
             }
 
             override fun onServiceLost(service: NsdServiceInfo) {
-                if (dashboardUrl == null) detail.text = "سرویس از شبکه خارج شد؛ در حال جست‌وجو…"
+                if (dashboardUrl == null) {
+                    detail.text = "سرویس از شبکه خارج شد؛ در حال جست‌وجو…"
+                    addLog("سرویس از شبکه خارج شد")
+                }
             }
 
             override fun onDiscoveryStopped(serviceType: String) {
                 discovering = false
+                addLog("کشف سرویس متوقف شد")
             }
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
                 discovering = false
-                nsd.stopServiceDiscovery(this)
-                status.text = "شروع جست‌وجو ناموفق بود"
-                detail.text = "Wi-Fi را بررسی کن و دوباره تلاش کن."
-                progress.visibility = View.GONE
-                retry.visibility = View.VISIBLE
+                try { nsd.stopServiceDiscovery(this) } catch (_: Exception) {}
+                addLog("شروع کشف ناموفق؛ کد خطا: $errorCode")
+                showError("شروع جست‌وجو ناموفق بود؛ Wi-Fi را بررسی کن.")
             }
 
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
-                nsd.stopServiceDiscovery(this)
+                addLog("توقف کشف ناموفق؛ کد خطا: $errorCode")
+                try { nsd.stopServiceDiscovery(this) } catch (_: Exception) {}
+                discovering = false
             }
         }
         discoveryListener = listener
         try {
             nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
             discovering = false
-            status.text = "امکان جست‌وجوی شبکه وجود ندارد"
-            detail.text = "دسترسی شبکه را بررسی کن و دوباره تلاش کن."
-            progress.visibility = View.GONE
-            retry.visibility = View.VISIBLE
+            addLog("استثنا در discoverServices: ${error.javaClass.simpleName}: ${error.message}")
+            showError("امکان جست‌وجوی شبکه وجود ندارد.")
         }
     }
 
@@ -217,20 +357,87 @@ class MainActivity : Activity() {
         detail.text = "گوشی و رزبری‌پای باید به یک شبکهٔ Wi-Fi متصل باشند."
         progress.visibility = View.VISIBLE
         retry.visibility = View.VISIBLE
+        webContainer.visibility = View.GONE
+    }
+
+    private fun showError(message: String) {
+        runOnUiThread {
+            status.text = "اتصال کامل نشد"
+            detail.text = message
+            progress.visibility = View.GONE
+            retry.visibility = View.VISIBLE
+            report.visibility = View.VISIBLE
+        }
     }
 
     private fun stopDiscovery() {
         val listener = discoveryListener ?: return
+        discoveryListener = null
         if (discovering) {
-            try { nsd.stopServiceDiscovery(listener) } catch (_: Exception) {}
+            try { nsd.stopServiceDiscovery(listener) }
+            catch (error: Exception) { addLog("خطا در توقف کشف: ${error.message}") }
         }
         discovering = false
-        discoveryListener = null
+    }
+
+    private fun showDiagnostics() {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val lastCrash = prefs.getString(KEY_LAST_CRASH, null)
+        val savedLogs = prefs.getString(KEY_DIAGNOSTICS, "").orEmpty()
+        val crashFile = File(filesDir, CRASH_FILE)
+        val crashText = lastCrash ?: if (crashFile.exists()) crashFile.readText() else null
+        val text = buildString {
+            appendLine("گزارش عیب‌یابی دستیار آدا")
+            appendLine("نسخه برنامه: 0.1.1")
+            appendLine("اندروید: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+            appendLine("دستگاه: ${Build.MANUFACTURER} ${Build.MODEL}")
+            appendLine("آدرس داشبورد: ${dashboardUrl ?: "هنوز متصل نشده"}")
+            appendLine()
+            appendLine("آخرین خرابی:")
+            appendLine(crashText ?: "خرابی ثبت‌شده‌ای وجود ندارد.")
+            appendLine()
+            appendLine("رویدادهای برنامه:")
+            appendLine(savedLogs.ifBlank { "رویدادی ثبت نشده است." })
+            appendLine()
+            appendLine("رویدادهای این نشست:")
+            appendLine(diagnostics.joinToString("\n").ifBlank { "خالی" })
+        }
+        val scroll = ScrollView(this)
+        val body = TextView(this).apply {
+            this.text = text
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            textDirection = View.TEXT_DIRECTION_LTR
+        }
+        scroll.addView(body)
+        AlertDialog.Builder(this)
+            .setTitle("گزارش خرابی و عیب‌یابی")
+            .setView(scroll)
+            .setPositiveButton("کپی گزارش") { _, _ ->
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("ADA diagnostic report", text))
+                addLog("گزارش عیب‌یابی کپی شد")
+            }
+            .setNeutralButton("اشتراک‌گذاری") { _, _ ->
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "گزارش خرابی دستیار آدا")
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                startActivity(Intent.createChooser(send, "ارسال گزارش آدا"))
+            }
+            .setNegativeButton("بستن", null)
+            .show()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
         private const val SERVICE_TYPE = "_http._tcp."
+        private const val PREFS = "ada_diagnostics"
+        private const val KEY_LAST_CRASH = "last_crash"
+        private const val KEY_DIAGNOSTICS = "diagnostic_logs"
+        private const val CRASH_FILE = "last-crash-report.txt"
     }
 }
