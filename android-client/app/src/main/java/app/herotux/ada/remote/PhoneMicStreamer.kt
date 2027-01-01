@@ -51,7 +51,7 @@ class PhoneMicStreamer(
                     if (count < 0) throw IllegalStateException("Dashboard rejected microphone authentication")
                     received += count
                 }
-                check(String(acknowledgement, Charsets.UTF_8) == "OK\\n") { "Dashboard rejected microphone authentication" }
+                check(String(acknowledgement, Charsets.UTF_8) == "OK\n") { "Dashboard rejected microphone authentication" }
 
                 val pcm = ShortArray(FRAME_SAMPLES)
                 val bytes = ByteBuffer.allocate(FRAME_SAMPLES * 4).order(ByteOrder.LITTLE_ENDIAN)
