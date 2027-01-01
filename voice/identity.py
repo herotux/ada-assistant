@@ -267,8 +267,9 @@ def identify_audio(samples: np.ndarray, sample_rate: int = 16000) -> dict[str, A
     if not scores:
         return None
     scores.sort(key=lambda item: item[0], reverse=True)
-    threshold = float(os.environ.get("ADA_SPEAKER_THRESHOLD", "0.60"))
-    margin = float(os.environ.get("ADA_SPEAKER_MARGIN", "0.05"))
+    settings = _settings.load_settings()
+    threshold = float(settings.get("speaker_threshold", os.environ.get("ADA_SPEAKER_THRESHOLD", "0.60")))
+    margin = float(settings.get("speaker_margin", os.environ.get("ADA_SPEAKER_MARGIN", "0.05")))
     if scores[0][0] < threshold:
         return None
     if len(scores) > 1 and scores[0][0] - scores[1][0] < margin:
