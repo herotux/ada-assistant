@@ -34,14 +34,14 @@ class WakeAudioBuffer:
 
 
 def classify_utterance(command: str, wake_detected: bool = False) -> tuple[str, str]:
-    """Classify a normalized transcript and remove its leading wake phrase.
+    """Classify a transcript and remove a recognized leading wake phrase.
 
     Returns (kind, command), where kind is 'wake', 'command', or 'empty'.
     """
     import re
 
     value = command.strip()
-    match = re.search(r"^(آدا|آداب)(?=\s|$)", value)
+    match = re.match(r"^(?:آدا|آداب|hey\s+jarvis)(?=\s|$)", value, re.IGNORECASE)
     if match is not None:
         return "wake", value[match.end():].strip()
     if wake_detected:
