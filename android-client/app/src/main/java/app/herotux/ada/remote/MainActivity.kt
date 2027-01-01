@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -39,7 +40,9 @@ class MainActivity : Activity() {
     private lateinit var manualAddress: EditText
     private lateinit var manualConnect: Button
     private lateinit var webContainer: FrameLayout
+    private lateinit var sourceButton: Button
     private var web: WebView? = null
+    private var phoneMicStreamer: PhoneMicStreamer? = null
 
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private var discovering = false
@@ -153,6 +156,15 @@ class MainActivity : Activity() {
             setOnClickListener { connectToManualAddress() }
         }
         webContainer = FrameLayout(this).apply { visibility = View.GONE }
+        sourceButton = Button(this).apply {
+            text = "ورودی: میکروفون رزبری"
+            isAllCaps = false
+            visibility = View.GONE
+            setOnClickListener { toggleMicrophoneSource() }
+        }
+        webContainer.addView(sourceButton, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, dp(48), Gravity.TOP or Gravity.END
+        ).apply { topMargin = dp(10); marginEnd = dp(10) })
 
         root.addView(title, LinearLayout.LayoutParams(-1, dp(52)))
         root.addView(status, LinearLayout.LayoutParams(-1, dp(48)))
@@ -204,6 +216,7 @@ class MainActivity : Activity() {
                     detail.text = "داشبورد آماده استفاده است."
                     progress.visibility = View.GONE
                     retry.visibility = View.GONE
+                    sourceButton.visibility = View.VISIBLE
                 }
 
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -306,7 +319,13 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
+    override fun onStop() {
+        stopPhoneMicrophone()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        stopPhoneMicrophone()
         stopDiscovery()
         web?.let {
             webContainer.removeView(it)
@@ -315,6 +334,66 @@ class MainActivity : Activity() {
         }
         web = null
         super.onDestroy()
+    }
+
+    private fun toggleMicrophoneSource() {
+        if (phoneMicStreamer?.isRunning() == true) {
+            stopPhoneMicrophone()
+            return
+        }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), REQUEST_RECORD_AUDIO)
+            return
+        }
+        startPhoneMicrophone()
+    }
+
+    private fun startPhoneMicrophone() {
+        val host = dashboardHost
+        if (host.isNullOrBlank()) {
+            showError("ابتدا به رزبری‌پای متصل شو.")
+            return
+        }
+        val password = AdaConfigBridge(this).loadPassword()
+        if (password.isBlank()) {
+            showError("ابتدا با رمز داشبورد وارد شو؛ سپس میکروفون گوشی را فعال کن.")
+            return
+        }
+        val streamer = PhoneMicStreamer { message ->
+            runOnUiThread {
+                addLog(message)
+                detail.text = message
+                sourceButton.text = if (phoneMicStreamer?.isRunning() == true)
+                    "ورودی: میکروفون گوشی" else "ورودی: میکروفون رزبری"
+            }
+        }
+        phoneMicStreamer = streamer
+        sourceButton.text = "در حال اتصال میکروفون گوشی…"
+        streamer.start(host, password)
+        sourceButton.postDelayed({
+            sourceButton.text = if (streamer.isRunning())
+                "ورودی: میکروفون گوشی" else "ورودی: میکروفون رزبری"
+        }, 700)
+        addLog("درخواست فعال‌سازی میکروفون گوشی")
+    }
+
+    private fun stopPhoneMicrophone() {
+        phoneMicStreamer?.stop()
+        phoneMicStreamer = null
+        if (::sourceButton.isInitialized) sourceButton.text = "ورودی: میکروفون رزبری"
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_RECORD_AUDIO) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                startPhoneMicrophone()
+            } else {
+                showError("برای استفاده از میکروفون گوشی، مجوز ضبط صدا لازم است.")
+            }
+        }
     }
 
     private fun startDiscovery() {
@@ -504,6 +583,7 @@ class MainActivity : Activity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
+        private const val REQUEST_RECORD_AUDIO = 741
         private const val SERVICE_TYPE = "_http._tcp."
         private const val PREFS = "ada_diagnostics"
         private const val KEY_LAST_CRASH = "last_crash"
