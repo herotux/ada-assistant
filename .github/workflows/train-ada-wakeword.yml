@@ -1,0 +1,76 @@
+name: Train Persian ADA wake word
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ada-persian-wakeword-training
+  cancel-in-progress: false
+
+jobs:
+  train:
+    name: Generate and train ada_fa ONNX
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout ADA development branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ada-dashboard
+          path: ada-source
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Checkout trainer
+        run: git clone --depth 1 https://github.com/JeezLuis/wakeword-trainer.git trainer
+
+      - name: Install trainer dependencies
+        working-directory: trainer
+        run: npm install --no-audit --no-fund
+
+      - name: Validate and install ADA training config
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('ada-source/voice/ada-wakeword-training.json', 'utf8')); console.log('ADA training config: valid JSON')"
+          mkdir -p trainer/configs
+          cp ada-source/voice/ada-wakeword-training.json trainer/configs/ada_fa.json
+
+      - name: Download training assets
+        working-directory: trainer
+        run: npm run setup
+
+      - name: Generate Persian speech samples
+        working-directory: trainer
+        run: npm run generate -- --config configs/ada_fa.json --pages 4
+
+      - name: Build audio features
+        working-directory: trainer
+        run: npm run features -- --config configs/ada_fa.json
+
+      - name: Train and evaluate model
+        working-directory: trainer
+        run: npm run train -- --config configs/ada_fa.json --steps 10000 --hidden 64,32 --neg-weight 30
+
+      - name: Verify model and evaluation report
+        working-directory: trainer
+        run: |
+          test -s out/ada_fa.onnx
+          test -s out/ada_fa.report.json
+          node -e "const r=require('./out/ada_fa.report.json'); if (!Array.isArray(r.report) || !r.report.length) process.exit(1); console.log(JSON.stringify({model:'out/ada_fa.onnx', bytes:require('fs').statSync('out/ada_fa.onnx').size, evaluation:r.evaluation, thresholds:r.report}, null, 2))"
+
+      - name: Upload model, report, and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ada-persian-wakeword-${{ github.run_number }}
+          path: |
+            trainer/out/ada_fa.onnx
+            trainer/out/ada_fa.report.json
+            trainer/data/ada_fa/logs/*.log
+          if-no-files-found: warn
+          retention-days: 14
