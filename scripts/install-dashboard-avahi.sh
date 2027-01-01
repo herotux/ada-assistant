@@ -6,7 +6,7 @@ SERVICE_TYPE="_http._tcp"
 SERVICE_PORT="${ADA_DASHBOARD_PORT:-8765}"
 SERVICE_FILE="/etc/avahi/services/ada-dashboard.service"
 
-if [[ "$SERVICE_PORT" -lt 1 || "$SERVICE_PORT" -gt 65535 ]]; then
+if [[ ! "$SERVICE_PORT" =~ ^[0-9]+$ ]] || (( SERVICE_PORT < 1 || SERVICE_PORT > 65535 )); then
     echo "Invalid ADA_DASHBOARD_PORT: $SERVICE_PORT" >&2
     exit 1
 fi
