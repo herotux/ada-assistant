@@ -822,7 +822,7 @@ def live_main() -> int:
 
     _start_tts_worker()
     _phone_audio.start_server()
-    print("آدا آماده است؛ شنوندهٔ سبکِ «آدا» فعال است. برای توقف Ctrl+C.")
+    print("آدا آماده است؛ شنوندهٔ «Hey Jarvis» فعال است. برای توقف Ctrl+C.")
 
     try:
         assert recorder.stdout is not None and recognizer.stdin is not None
