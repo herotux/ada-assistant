@@ -24,11 +24,17 @@ The Android companion stores the password in its private `ada-config.json` file,
 
 The dashboard uses only Python's standard library. It starts the existing `voice.py` process and provides fixed start, stop, and restart actions. It does not expose a shell or arbitrary command execution.
 
+## Phone microphone input
+
+The Android app can switch the live input between the Raspberry Pi microphone and the phone microphone. Start ADA from the dashboard first, then use the source selector over the dashboard to choose the phone. The app streams mono float32 audio at 16 kHz directly to the Raspberry Pi; wake-word detection, speech recognition, speaker verification, command handling, and TTS remain on the Pi. No audio file is created and no speech-to-text runs on the phone.
+
+The authenticated audio relay listens on TCP port 8766. The assistant receives the relayed stream on loopback only. If the phone app is stopped or goes to the background, its stream closes and ADA returns to the Raspberry Pi microphone. Allow TCP port 8766 between trusted devices on the local network.
+
 ## Network and security
 
 - Keep the dashboard on a trusted private network.
-- Do not expose port 8765 to the public internet or configure router port forwarding.
-- Passwords are sent over the local HTTP connection, so use a trusted Wi-Fi network. Do not use this dashboard over public or untrusted networks.
+- Do not expose ports 8765 or 8766 to the public internet or configure router port forwarding.
+- The dashboard password is sent over local HTTP/TCP (including the audio relay authentication), so use a trusted Wi-Fi network. Do not use this dashboard over public or untrusted networks.
 - Override the bind address or port with `ADA_DASHBOARD_HOST` and `ADA_DASHBOARD_PORT` if needed.
 
 ## Automatic service discovery (Avahi)
