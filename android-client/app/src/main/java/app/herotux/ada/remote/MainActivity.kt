@@ -198,7 +198,7 @@ class MainActivity : Activity() {
                     return true
                 }
             }
-            webChromeClient = WebChromeClient()
+            view.webChromeClient = WebChromeClient()
         }
     }
 
