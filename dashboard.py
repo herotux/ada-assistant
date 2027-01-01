@@ -304,6 +304,101 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200 if ok else 409, {"ok": ok, "message": message})
 
 
+class PhoneAudioRelay:
+    """Authenticate the phone, then relay raw audio to voice.py on loopback."""
+
+    def __init__(self, host: str = "0.0.0.0", port: int = 8766) -> None:
+        self.host, self.port = host, port
+        self.stop_event = threading.Event()
+        self.server: socket.socket | None = None
+        self.thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        self.thread = threading.Thread(target=self._serve, name="ada-phone-relay", daemon=True)
+        self.thread.start()
+
+    def _serve(self) -> None:
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            server.bind((self.host, self.port))
+            server.listen(2)
+            server.settimeout(1.0)
+            self.server = server
+            print(f"Phone microphone relay port: {self.port}")
+            while not self.stop_event.is_set():
+                try:
+                    client, address = server.accept()
+                except socket.timeout:
+                    continue
+                except OSError:
+                    break
+                threading.Thread(target=self._handle, args=(client, address), daemon=True).start()
+        except OSError as exc:
+            print(f"ADA phone audio relay unavailable: {exc}", file=sys.stderr)
+        finally:
+            try:
+                server.close()
+            except OSError:
+                pass
+
+    def _handle(self, client: socket.socket, address) -> None:
+        upstream = None
+        try:
+            client.settimeout(5.0)
+            credential = bytearray()
+            while len(credential) <= 256 and b"\\n" not in credential:
+                part = client.recv(1)
+                if not part:
+                    return
+                credential.extend(part)
+            if len(credential) > 256 or b"\\n" not in credential:
+                return
+            password = bytes(credential).split(b"\\n", 1)[0].decode("utf-8", errors="strict")
+            if not verify_password(password):
+                return
+            upstream = socket.create_connection(("127.0.0.1", 8767), timeout=3.0)
+            client.settimeout(None)
+            upstream.settimeout(None)
+            print(f"ADA phone microphone connected: {address[0]}", flush=True)
+            import select
+            peers = (client, upstream)
+            while not self.stop_event.is_set():
+                readable, _, exceptional = select.select(peers, [], peers, 1.0)
+                if exceptional:
+                    break
+                for source in readable:
+                    data = source.recv(8192)
+                    if not data:
+                        return
+                    target = upstream if source is client else client
+                    target.sendall(data)
+        except (OSError, UnicodeDecodeError, ValueError):
+            pass
+        finally:
+            for item in (client, upstream):
+                if item is not None:
+                    try:
+                        item.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+                    try:
+                        item.close()
+                    except OSError:
+                        pass
+            print(f"ADA phone microphone disconnected: {address[0]}", flush=True)
+
+    def stop(self) -> None:
+        self.stop_event.set()
+        if self.server is not None:
+            try:
+                self.server.close()
+            except OSError:
+                pass
+        if self.thread is not None:
+            self.thread.join(timeout=2)
+
+
 def local_addresses() -> list[str]:
     found = set()
     try:
@@ -320,6 +415,8 @@ def main() -> int:
     if not (ROOT / "voice.py").is_file():
         print("ADA dashboard: voice.py پیدا نشد.", file=sys.stderr)
         return 2
+    phone_relay = PhoneAudioRelay()
+    phone_relay.start()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print("╭────────────────────────────────────────────╮")
     print("│          ADA · مرکز کنترل محلی             │")
@@ -338,6 +435,7 @@ def main() -> int:
         print("\nADA dashboard: shutting down...")
     finally:
         CONTROLLER.stop()
+        phone_relay.stop()
         server.server_close()
     return 0
 
